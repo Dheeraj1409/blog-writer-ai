@@ -8,7 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The agents. Each has its own model setting, and its name is the `feature` its gateway calls
 # carry, so the gateway's dashboards show cost and latency per agent. The fact-checker and the
-# claim-checker share `checker`; the scorecard's voice-match judge is `judge`.
+# claim-checker share `checker`; the scorecard's voice-match judge is `judge`; brand setup's
+# voice draft uses `planner`.
 Role = Literal["research", "planner", "writer", "checker", "judge"]
 ROLES: tuple[Role, ...] = ("research", "planner", "writer", "checker", "judge")
 
@@ -29,6 +30,13 @@ class Settings(BaseSettings):
     writer_model: str = "pro"
     checker_model: str = "pro"
     judge_model: str = "pro"
+
+    # Brand setup (brand.py, voice.py). Each sample goes to the voice draft as an excerpt of
+    # about this many words, so 3-5 samples fit a small local model's 4,096-token context.
+    voice_sample_words: int = 400
+    # Keys that encrypt secrets at rest (crypto.py): "id:base64key", the first one encrypts.
+    # `blogwriter secret-key` makes one. Unset: no WordPress login can be stored.
+    secret_keys: SecretStr | None = None
 
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead

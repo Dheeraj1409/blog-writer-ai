@@ -9,7 +9,7 @@ pytestmark = pytest.mark.anyio
 
 
 async def test_migrations_apply_once(url: str) -> None:
-    assert await db.migrate(url) == ["0001_init.sql"]
+    assert await db.migrate(url) == ["0001_init.sql", "0002_brand_profiles.sql"]
     assert await db.migrate(url) == []
 
 
@@ -45,15 +45,21 @@ async def test_bad_posts_are_refused(
         await jobs.create(conn, brand="acme", topic="Sattu", language=language, target_words=words)
 
 
-async def test_a_post_needs_a_known_brand(conn: psycopg.AsyncConnection) -> None:
+async def test_a_post_needs_a_brand_with_a_profile(conn: psycopg.AsyncConnection) -> None:
     with pytest.raises(ValueError, match="no brand 'nope'"):
         await jobs.create(conn, brand="nope", topic="Sattu", language="en", target_words=1500)
+    await conn.execute("INSERT INTO brands (slug, name) VALUES ('bare', 'Bare')")
+    with pytest.raises(ValueError, match="has no profile"):
+        await jobs.create(conn, brand="bare", topic="Sattu", language="en", target_words=1500)
 
 
-async def test_brands_have_unique_simple_slugs(conn: psycopg.AsyncConnection) -> None:
-    with pytest.raises(ValueError, match="exists already"):
-        await brand.add(conn, "acme", "Acme again")
-    with pytest.raises(ValueError, match="lowercase"):
-        await brand.add(conn, "Acme Foods", "Acme")
+async def test_brand_slugs_are_simple(conn: psycopg.AsyncConnection) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await conn.execute("INSERT INTO brands (slug, name) VALUES ('Acme Foods', 'Acme')")
     await _post(conn)
-    assert await brand.list_all(conn) == [("acme", "Acme Foods", 1)]
+    assert await brand.list_all(conn) == [("acme", "Acme Foods", 1, 1, False)]
+
+
+async def test_a_wordpress_login_is_all_or_nothing(conn: psycopg.AsyncConnection) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await conn.execute("UPDATE brands SET wp_url = 'https://acme.test' WHERE slug = 'acme'")

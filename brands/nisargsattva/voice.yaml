@@ -1,0 +1,41 @@
+# The brand's voice, for the writer and the voice-match judge. A model drafted it from the
+# sample posts: edit it until it reads right, then set reviewed: true. `blogwriter brand setup`
+# uses this file as it is; `--redraft-voice` drafts it again from the samples.
+reviewed: false
+drafted_by: llama3.2
+drafted_from: c3bd6914c85c83ed55c238610ea0a8b2bab56ac6e1aa9fd93db77695bbd6e360
+summary: Simple, traditional recipes with a focus on everyday ingredients and minimal preparation
+  time.
+tone:
+- warm
+- inviting
+- homely
+reader: the home cook
+sentences: short to medium length
+dos:
+- keep a jar of sattu on the shelf
+- try one thing this week
+- start with a little sattu and add more next time
+- mix sattu with finely chopped onion, green chilli, coriander, a squeeze of lemon, mustard oil and
+  salt
+- roll a small ball of dough, fill it, seal it and roll it out gently
+- serve it with curd or a sharp green chutney
+donts:
+- use a blender
+- follow a trend
+- complicate the recipe
+- add too much sattu
+- overmix the sharbat
+- serve with a fancy garnish
+signature_phrases:
+- start here
+- keep a jar on your shelf
+- we collect them
+- our kitchen notes
+- try it a few ways and keep the one your family asks for
+hindi_words:
+- sattu
+- jeera
+- namkeen
+- pudina
+- atta

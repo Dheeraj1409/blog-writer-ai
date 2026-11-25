@@ -23,7 +23,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
-from blogwriter import gateway
+from blogwriter import brand, gateway
 from blogwriter.config import Role, Settings
 
 # In order. Keep in step with the CHECK on posts.stage.
@@ -60,6 +60,7 @@ class Permanent(Exception):
 class Post:
     post_id: int
     brand: str  # the brand's slug
+    profile_version: int | None  # the brand profile it's written with (None: a Topic 1 row)
     topic: str
     language: str
     target_words: int
@@ -74,8 +75,9 @@ class Post:
     updated_at: datetime
 
 
-_COLUMNS = """p.post_id, b.slug AS brand, p.topic, p.language, p.target_words, p.audience,
-    p.stage, p.state, p.detail, p.attempts, p.error, p.lease_token, p.created_at, p.updated_at"""
+_COLUMNS = """p.post_id, b.slug AS brand, p.profile_version, p.topic, p.language,
+    p.target_words, p.audience, p.stage, p.state, p.detail, p.attempts, p.error,
+    p.lease_token, p.created_at, p.updated_at"""
 
 
 def status(post: Post) -> str:
@@ -100,16 +102,26 @@ async def create(
     target_words: int,
     audience: str | None = None,
 ) -> int:
-    """Queues a new post at the first stage and returns its id."""
+    """Queues a new post at the first stage, written with the brand's latest profile, and
+    returns its id."""
     cur = await conn.execute(
-        "INSERT INTO posts (brand_id, topic, language, target_words, audience)"
-        " SELECT brand_id, %s, %s, %s, %s FROM brands WHERE slug = %s RETURNING post_id",
-        (topic, language, target_words, audience, brand),
+        "SELECT b.brand_id, max(p.version) FROM brands b"
+        " LEFT JOIN brand_profiles p USING (brand_id) WHERE b.slug = %s GROUP BY b.brand_id",
+        (brand,),
     )
     row = await cur.fetchone()
     if row is None:
-        raise ValueError(f"no brand {brand!r}: add it with `blogwriter brand add`")
-    return row[0]
+        raise ValueError(f"no brand {brand!r}: set it up with `blogwriter brand setup`")
+    brand_id, version = row
+    if version is None:
+        raise ValueError(f"brand {brand!r} has no profile: run `blogwriter brand setup`")
+    cur = await conn.execute(
+        "INSERT INTO posts (brand_id, profile_version, topic, language, target_words, audience)"
+        " VALUES (%s, %s, %s, %s, %s, %s) RETURNING post_id",
+        (brand_id, version, topic, language, target_words, audience),
+    )
+    (post_id,) = await cur.fetchone()  # type: ignore[misc]
+    return post_id
 
 
 async def get(conn: psycopg.AsyncConnection, post_id: int) -> Post | None:
@@ -349,6 +361,12 @@ class StageContext:
         if (row := await cur.fetchone()) is None:
             raise LeaseLost(post.post_id)
         return row[0]
+
+    async def profile(self) -> brand.Profile:
+        """The brand profile the post is written with: the version it was queued with, even if
+        the brand has changed since."""
+        _, profile = await brand.get(self.conn, self.post.brand, self.post.profile_version)
+        return profile
 
     async def output(self, stage: Stage) -> Any:
         """A finished stage's output; an approval's is what the person approved."""

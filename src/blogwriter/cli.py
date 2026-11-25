@@ -2,8 +2,11 @@
 
 blogwriter migrate      create or update the database schema
 blogwriter check        check Postgres, the gateway, and the model each agent gets
-blogwriter brand add    add a brand (its profile comes with brand setup)
+blogwriter brand setup  check a brand's folder, draft its voice.yaml, save its profile
+blogwriter brand show   a brand's profile: voice, measures, claims, defaults, image style
+blogwriter brand wordpress  store a brand's WordPress login (the password encrypted)
 blogwriter brand list   list the brands
+blogwriter secret-key   make a key for SECRET_KEYS, which encrypts secrets at rest
 blogwriter post new     queue a post: a topic, a language, a length
 blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
@@ -15,16 +18,20 @@ blogwriter worker       run the stages that are built (--drain: stop once nothin
 
 import argparse
 import asyncio
+import getpass
 import logging
+import os
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
+from pathlib import Path
 
 import openai
 import psycopg
 
-from blogwriter import brand, db, gateway, jobs, pipeline, worker
+from blogwriter import brand, crypto, db, gateway, jobs, pipeline, worker
 from blogwriter.config import ROLES, Settings, get_settings
+from blogwriter.crypto import Keys
 
 
 def main() -> None:
@@ -33,12 +40,27 @@ def main() -> None:
     commands.add_parser("migrate", help="create or update the database schema")
     commands.add_parser("check", help="check Postgres, the gateway and each agent's model")
 
-    brands = commands.add_parser("brand", help="add or list brands")
+    brands = commands.add_parser("brand", help="set up, show or list brands")
     actions = brands.add_subparsers(dest="action", required=True)
-    add = actions.add_parser("add", help="add a brand")
-    add.add_argument("slug", help="a short id: lowercase letters, digits, dashes")
-    add.add_argument("name")
+    setup = actions.add_parser("setup", help="check a brand folder and save its profile")
+    setup.add_argument("folder", type=Path, help="e.g. brands/nisargsattva")
+    setup.add_argument(
+        "--redraft-voice", action="store_true", help="draft voice.yaml again from the samples"
+    )
+    show_brand = actions.add_parser("show", help="a brand's profile")
+    show_brand.add_argument("slug")
+    show_brand.add_argument("--version", type=int, help="default: the latest")
+    wordpress = actions.add_parser(
+        "wordpress",
+        help="store the WordPress login; the application password is read from"
+        " WP_APP_PASSWORD or asked for",
+    )
+    wordpress.add_argument("slug")
+    wordpress.add_argument("--url", required=True, help="the site, e.g. https://example.com")
+    wordpress.add_argument("--user", required=True, help="the WordPress user name")
     actions.add_parser("list", help="list the brands")
+    key = commands.add_parser("secret-key", help="make a key for SECRET_KEYS")
+    key.add_argument("--id", default=f"k{date.today():%Y%m%d}", help="default: k<today>")
 
     posts = commands.add_parser("post", help="queue, list or show posts")
     actions = posts.add_subparsers(dest="action", required=True)
@@ -70,6 +92,7 @@ def main() -> None:
         "migrate": _migrate,
         "check": _check,
         "brand": _brand,
+        "secret-key": _secret_key,
         "post": _post,
         "approve": _approve,
         "retry": _retry,
@@ -152,12 +175,81 @@ def _report(name: str, ok: bool, detail: str) -> bool:
 
 async def _brand(settings: Settings, args: argparse.Namespace) -> int:
     async with await db.connect(settings.database_url) as conn:
-        if args.action == "add":
-            await brand.add(conn, args.slug, args.name)
-            print(f"added {args.slug}")
-            return 0
-        for slug, name, posts in await brand.list_all(conn):
-            print(f"{slug:<20} {name:<30} {posts} posts")
+        match args.action:
+            case "setup":
+                client = gateway.make_client(settings)
+                done = await brand.setup(
+                    conn, client, settings, args.folder, redraft_voice=args.redraft_voice
+                )
+                _print_setup(done, args.folder)
+            case "show":
+                version, profile = await brand.get(conn, args.slug, args.version)
+                _print_profile(version, profile)
+            case "wordpress":
+                if settings.secret_keys is None:
+                    raise ValueError("set SECRET_KEYS in .env first (`blogwriter secret-key`)")
+                keys = Keys(settings.secret_keys.get_secret_value())
+                password = os.environ.get("WP_APP_PASSWORD") or getpass.getpass(
+                    "application password: "
+                )
+                await brand.set_wordpress(conn, keys, args.slug, args.url, args.user, password)
+                print(f"stored {args.slug}'s WordPress login, encrypted with key {keys.current}")
+            case _:
+                for slug, name, version, posts, wp in await brand.list_all(conn):
+                    profile = f"profile v{version}" if version else "no profile"
+                    login = "WordPress login stored" if wp else "no WordPress login"
+                    print(f"{slug:<20} {name:<24} {profile:<12} {posts:>4} posts  {login}")
+    return 0
+
+
+def _print_setup(done: brand.Setup, folder: Path) -> None:
+    state = "saved" if done.added else "unchanged"
+    print(f"{done.slug}: profile version {done.version} {state}")
+    if done.drafted:
+        print(f"     drafted {folder / 'voice.yaml'}: read it, correct it, set reviewed: true")
+    if done.dropped:
+        print(f"     dropped from the draft, not in the samples: {', '.join(done.dropped)}")
+    for warning in done.warnings:
+        print(f"warn {warning}")
+
+
+def _print_profile(version: int, p: brand.Profile) -> None:
+    v, s = p.voice, p.style
+    print(
+        f"{p.name} ({p.slug}), profile version {version}{' (placeholder)' if p.placeholder else ''}"
+    )
+    print(f"site:      {p.site}")
+    print(f"audience:  {p.audience}")
+    for product in p.products:
+        print(f"product:   {product.name} ({product.id})")
+    print(f"\nvoice:     {v.summary}")
+    print(f"tone:      {', '.join(v.tone)}")
+    print(f"reader:    {v.reader}")
+    print(f"drafted by {v.drafted_by}, {'reviewed' if v.reviewed else 'not reviewed'}")
+    grade = "n/a" if s.reading_grade is None else f"{s.reading_grade:.1f}"
+    print(
+        f"measured:  reading grade {grade}, {s.sentence_words} words a sentence,"
+        f" {s.paragraph_sentences} sentences a paragraph, 'you' {s.you_per_100_words} per 100"
+        f" words, {s.exclamations_per_100_sentences}% of sentences end in !"
+    )
+    placeholders = sum(x.placeholder for x in p.samples)
+    print(f"samples:   {len(p.samples)} ({placeholders} placeholders), {s.words} words")
+    print(f"\nuse:       {', '.join(p.words.use) or '-'}")
+    print(f"avoid:     {', '.join(p.words.avoid)}")
+    print("\nclaims:")
+    for c in p.claims:
+        notes = f"  ({'; '.join(c.notes)})" if c.notes else ""
+        print(f"  {c.status:<8} {c.id}: {c.text!r} [{c.kind}]{notes}")
+    d, i = p.defaults, p.images
+    print(f"\ncategories: {', '.join(d.categories)}; tags: {', '.join(d.tags) or '-'}")
+    print(f"call to action: {d.cta.text} -> {d.cta.url}")
+    print(f"images:    {', '.join(i.colours)}; {i.mood}; people: {i.people}")
+    print(f"           always: {'; '.join(i.rules)}")
+
+
+async def _secret_key(settings: Settings, args: argparse.Namespace) -> int:
+    print(f"SECRET_KEYS={crypto.new_key(args.id)}")
+    print("# put it in .env; to rotate, put a new key first and keep the old one after a comma")
     return 0
 
 

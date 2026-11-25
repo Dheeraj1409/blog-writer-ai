@@ -1,0 +1,55 @@
+# PLACEHOLDER. Claude wrote this file to wire up brand setup; the product, audience, words,
+# claims and style are guesses. Replace them with NisargSattva's real details, set
+# placeholder: false, and run `blogwriter brand setup brands/nisargsattva` again.
+slug: nisargsattva
+name: NisargSattva
+placeholder: true
+site: https://example.com/blog  # the brand's blog
+
+audience: >-
+  Indian home cooks aged 25-45, mostly in cities, who grew up with sattu or have heard of it,
+  and want quick, filling, traditional food without fuss.
+
+products:
+  - id: multigrain-sattu
+    name: NisargSattva Multigrain Sattu
+    description: >-
+      Roasted multigrain flour for drinks, parathas and laddoos (placeholder: list the real
+      grains and pulses, pack sizes and how it's made).
+    url: https://example.com/products/multigrain-sattu
+
+words:
+  use: [NisargSattva, sattu]  # the brand name is one word, capital N and S
+  avoid: [miracle, detox, guilt-free, magic, cleanse, flush out toxins]
+
+# What the brand may claim, and the proof. A claim without proof stays pending, and the writer
+# can't use it. The kinds follow the FSSAI Advertising and Claims Regulations, 2018: nutrition,
+# non-addition, health, disease-risk, conditional, dietary-guideline.
+claims:
+  - id: protein-source
+    text: A source of protein
+    kind: nutrition
+    products: [multigrain-sattu]
+    evidence: []  # PLACEHOLDER: the lab report with protein per 100 g
+  - id: no-added-sugar
+    text: No added sugar
+    kind: non-addition
+    products: [multigrain-sattu]
+    evidence: []  # PLACEHOLDER: the label and the ingredient list
+  - id: traditional-recipe
+    text: Made the traditional way, by roasting the grains before milling
+    kind: conditional
+    products: [multigrain-sattu]
+    evidence: []  # PLACEHOLDER: how it's made, against the Schedule V conditions
+
+defaults:
+  categories: [Recipes, Nutrition]
+  tags: [sattu, summer drinks, traditional foods]
+  cta:
+    text: Try NisargSattva Multigrain Sattu
+    url: https://example.com/products/multigrain-sattu
+
+images:
+  colours: [earthy browns, warm beige, leaf green]
+  mood: warm and homely, morning light, steel and clay kitchenware
+  people: hands  # none | hands (hands only, no faces) | people

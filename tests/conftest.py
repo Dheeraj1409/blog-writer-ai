@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator
 
+import fakes
 import psycopg
 import pytest
 from psycopg import sql
@@ -37,10 +38,10 @@ async def url() -> AsyncIterator[str]:
 
 @pytest.fixture
 async def conn(url: str) -> AsyncIterator[psycopg.AsyncConnection]:
-    """A connection to a migrated throwaway database with one brand, `acme`."""
+    """A connection to a migrated throwaway database with one brand, `acme`, and its profile."""
     await db.migrate(url)
     async with await db.connect(url) as conn:
-        await brand.add(conn, "acme", "Acme Foods")
+        await brand.save(conn, fakes.profile("acme"))
         yield conn
 
 
