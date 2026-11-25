@@ -65,6 +65,7 @@ class Post:
     language: str
     target_words: int
     audience: str | None
+    eval_run: int | None  # the eval run it belongs to (evals.py); None: a real post
     stage: Stage
     state: State
     detail: str | None
@@ -76,7 +77,7 @@ class Post:
 
 
 _COLUMNS = """p.post_id, b.slug AS brand, p.profile_version, p.topic, p.language,
-    p.target_words, p.audience, p.stage, p.state, p.detail, p.attempts, p.error,
+    p.target_words, p.audience, p.eval_run, p.stage, p.state, p.detail, p.attempts, p.error,
     p.lease_token, p.created_at, p.updated_at"""
 
 
@@ -101,9 +102,11 @@ async def create(
     language: str,
     target_words: int,
     audience: str | None = None,
+    eval_run: int | None = None,
+    eval_item: str | None = None,
 ) -> int:
     """Queues a new post at the first stage, written with the brand's latest profile, and
-    returns its id."""
+    returns its id. EVAL_RUN and EVAL_ITEM: an eval run's post for that topic (evals.py)."""
     cur = await conn.execute(
         "SELECT b.brand_id, max(p.version) FROM brands b"
         " LEFT JOIN brand_profiles p USING (brand_id) WHERE b.slug = %s GROUP BY b.brand_id",
@@ -116,9 +119,9 @@ async def create(
     if version is None:
         raise ValueError(f"brand {brand!r} has no profile: run `blogwriter brand setup`")
     cur = await conn.execute(
-        "INSERT INTO posts (brand_id, profile_version, topic, language, target_words, audience)"
-        " VALUES (%s, %s, %s, %s, %s, %s) RETURNING post_id",
-        (brand_id, version, topic, language, target_words, audience),
+        "INSERT INTO posts (brand_id, profile_version, topic, language, target_words, audience,"
+        " eval_run, eval_item) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING post_id",
+        (brand_id, version, topic, language, target_words, audience, eval_run, eval_item),
     )
     (post_id,) = await cur.fetchone()  # type: ignore[misc]
     return post_id
@@ -133,10 +136,13 @@ async def get(conn: psycopg.AsyncConnection, post_id: int) -> Post | None:
     return await cur.fetchone()
 
 
-async def list_all(conn: psycopg.AsyncConnection) -> list[Post]:
+async def list_all(conn: psycopg.AsyncConnection, *, evals: bool = False) -> list[Post]:
+    """The posts; eval runs' posts too if EVALS."""
     cur = conn.cursor(row_factory=class_row(Post))
     await cur.execute(
-        f"SELECT {_COLUMNS} FROM posts p JOIN brands b USING (brand_id) ORDER BY p.post_id"
+        f"SELECT {_COLUMNS} FROM posts p JOIN brands b USING (brand_id)"
+        " WHERE %s OR p.eval_run IS NULL ORDER BY p.post_id",
+        (evals,),
     )
     return await cur.fetchall()
 
@@ -201,11 +207,20 @@ async def renew(conn: psycopg.AsyncConnection, post: Post, lease_s: float) -> bo
     return cur.rowcount == 1
 
 
+# What an eval post's outline approval records: no person looked at it.
+EVAL_APPROVAL = {"approved": True, "by": "eval run"}
+
+
 async def finish(conn: psycopg.AsyncConnection, post: Post, output: Any) -> None:
     """Saves the stage's output (JSON) and moves the post on: to the next stage, to wait for a
-    person if that's an approval, or to done after the last."""
+    person if that's an approval, or to done after the last. An eval post's outline is approved
+    as it is (an eval runs 20 topics after every change; no one approves 20 outlines), so it
+    goes on to the draft; it still waits at the final approval, and is never published."""
     i = STAGES.index(post.stage)
     after = STAGES[i + 1] if i + 1 < len(STAGES) else None
+    skipped = None
+    if after == "approve_outline" and post.eval_run is not None:
+        skipped, after = after, STAGES[i + 2]
     state: State = "done" if after is None else "waiting" if after in GATES else "queued"
     async with conn.transaction():
         cur = await conn.execute(
@@ -225,6 +240,12 @@ async def finish(conn: psycopg.AsyncConnection, post: Post, output: Any) -> None
             await conn.execute(
                 "INSERT INTO stage_runs (post_id, stage) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                 (post.post_id, after),
+            )
+        if skipped is not None:
+            await conn.execute(
+                "INSERT INTO stage_runs (post_id, stage, finished_at, output)"
+                " VALUES (%s, %s, now(), %s) ON CONFLICT DO NOTHING",
+                (post.post_id, skipped, Jsonb(EVAL_APPROVAL)),
             )
 
 
@@ -268,16 +289,19 @@ async def release(conn: psycopg.AsyncConnection, post: Post) -> None:
 
 async def approve(conn: psycopg.AsyncConnection, post_id: int, output: Any = None) -> Stage:
     """Moves a post waiting at an approval on to the next stage, and returns the approval.
-    OUTPUT is what the person approved (an edited outline, later); None records a plain yes."""
+    OUTPUT is what the person approved (an edited outline, later); None records a plain yes.
+    An eval post's final approval is refused: eval posts are never published."""
     async with conn.transaction():
         cur = await conn.execute(
-            "SELECT stage FROM posts WHERE post_id = %s AND state = 'waiting' FOR UPDATE",
+            "SELECT stage, eval_run FROM posts WHERE post_id = %s AND state = 'waiting' FOR UPDATE",
             (post_id,),
         )
         row = await cur.fetchone()
         if row is None:
             raise ValueError(f"post {post_id} isn't waiting for an approval")
         gate: Stage = row[0]
+        if gate == "approve_final" and row[1] is not None:
+            raise ValueError(f"post {post_id} is an eval run's: it isn't published")
         after = STAGES[STAGES.index(gate) + 1]  # an approval is never the last stage
         await conn.execute(
             "UPDATE posts SET stage = %s, state = 'queued', run_after = now(), updated_at = now()"
@@ -399,7 +423,9 @@ class StageContext:
         cache: gateway.Cache = "auto",
         **params: Any,
     ) -> ChatCompletion:
-        """A model call by ROLE's model (settings), traced to this post, stage and step."""
+        """A model call by ROLE's model (settings), traced to this post, stage and step. An eval
+        post's calls skip the gateway's cache: a reply served from it would make the run's time
+        and cost wrong, and could be another prompt's reply (a semantic match)."""
         call = gateway.Call(
             role=role,
             prompt=prompt,
@@ -410,6 +436,8 @@ class StageContext:
             step=_STEP.get(),
         )
         model = self.settings.model_for(role)
+        if self.post.eval_run is not None:
+            cache = "off"
         return await gateway.chat(
             self.conn, self.client, messages, call, model=model, cache=cache, **params
         )

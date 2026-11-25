@@ -1,5 +1,6 @@
-# Every push and pull request: lint, and the tests against a real Postgres. No test calls the
-# gateway (the model-call tests use a fake one).
+# Every push and pull request: lint, the tests against a real Postgres, the test sets' labels,
+# and the eval gate over the committed runs. No step calls the gateway (the model-call tests use
+# a fake one; the gate reads saved runs).
 name: ci
 
 on:
@@ -28,3 +29,5 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run pytest
+      - run: uv run blogwriter eval check
+      - run: uv run blogwriter eval gate

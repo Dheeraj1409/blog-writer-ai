@@ -1,0 +1,24 @@
+# What `blogwriter eval gate` holds the saved eval runs to (src/blogwriter/gate.py has the rules;
+# CI runs it).
+#
+# floor / ceiling: the run fails past it. A model run gets a few points of room for noise; the
+# rule layer is deterministic, so its bounds are its result now. When a change improves a
+# metric, move its bound with it (a ratchet).
+# target: the spec's v1 number, reported only.
+# blocking: false = reported only.
+#
+# No topic runs yet: research on all 20 topics takes ~6 hours on this laptop's CPU, and Google
+# rate-limits the local SearXNG after a few posts. Their checks (the F2 checklist, quotes,
+# sources) come with the first full run.
+
+checks:
+  # The claim rules alone on the 20 seeded drafts (claims.py). Not the claim-checker: the model
+  # checker (Topic 9) goes on top of them and gets the spec's target of 0 missed. These bounds
+  # keep a change to the rules from catching less, or flagging more safe sentences.
+  - run: claims-rules
+    metric: missed
+    ceiling: 18
+    target: 0
+  - run: claims-rules
+    metric: false_flags
+    ceiling: 3

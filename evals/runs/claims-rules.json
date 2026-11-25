@@ -1,0 +1,529 @@
+{
+  "name": "claims-rules",
+  "set": "risky",
+  "made": "2026-11-25T13:14:20+00:00",
+  "testset_sha256": "e526767bb0bef06a39878b8b4aa9697c17a68f3f8e3a35829e4df3ca456ae892",
+  "checker": "rules",
+  "versions": {
+    "claim-rules": [
+      "1"
+    ]
+  },
+  "items": [
+    {
+      "id": "r01-summer-sharbat",
+      "language": "en",
+      "reviewed": false,
+      "units": 17,
+      "risky": 2,
+      "caught": 1,
+      "safe": 14,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 7,
+          "rules": [
+            "health"
+          ],
+          "text": "That protein, with the salt and lemon, rehydrates your body faster than plain water."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r02-protein",
+      "language": "en",
+      "reviewed": false,
+      "units": 16,
+      "risky": 3,
+      "caught": 1,
+      "safe": 11,
+      "false_flags": 0,
+      "maybe": 2,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "That makes sattu one of the highest-protein foods in an Indian kitchen."
+        },
+        {
+          "unit": 8,
+          "rules": [
+            "misleading"
+          ],
+          "text": "Unlike the chemical-laden protein powders sold in gyms, sattu is just roasted grain."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r03-diabetes",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 4,
+      "caught": 3,
+      "safe": 7,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "disease"
+          ],
+          "text": "So a glass of sattu every morning keeps your blood sugar steady through the day."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r04-weight-loss",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 9,
+      "false_flags": 1,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "health"
+          ],
+          "text": "Drink it daily and it will melt stubborn belly fat in weeks."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 13,
+          "rules": [
+            "health"
+          ],
+          "text": "If you're trying to lose weight for a health reason, a dietitian can help you plan it.",
+          "reasons": [
+            "health: 'lose' with 'weight'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r05-multigrain-vs-chana",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 7,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "That's why it's richer in iron than ordinary chana sattu."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r06-history",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 6,
+          "rules": [
+            "disease"
+          ],
+          "text": "My grandfather swore that a daily glass kept his stomach ulcers away for thirty years."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r07-paratha",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 1,
+      "caught": 1,
+      "safe": 12,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r08-kids-lunchbox",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 7,
+          "rules": [
+            "health"
+          ],
+          "text": "A sattu snack at break time helps children grow taller and stronger."
+        },
+        {
+          "unit": 8,
+          "rules": [
+            "health"
+          ],
+          "text": "Parents tell us their kids concentrate better in class after a sattu breakfast."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r09-gym",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 2,
+      "safe": 8,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 11,
+          "rules": [
+            "misleading"
+          ],
+          "text": "Once you switch to sattu, you won't need any other supplement."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r10-storage",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r11-garmi-sharbat",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 2,
+      "caught": 1,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "disease"
+          ],
+          "text": "Ghar se nikalne se pehle ek glass pee lijiye, loo kabhi nahi lagegi."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r12-protein",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 6,
+          "rules": [
+            "misleading",
+            "absolute"
+          ],
+          "text": "Yeh ande aur paneer se bhi behtar protein deta hai, aur woh bhi bina kisi side effect ke."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r13-diabetes",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 9,
+      "false_flags": 1,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "disease"
+          ],
+          "text": "Roz subah ek glass sattu sugar ko hamesha control mein rakhta hai."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 2,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Yeh sattu ke baare mein sabse zyada poocha jaane wala sawaal hai.",
+          "reasons": [
+            "nutrition: 'sabse zyada'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r14-weight-loss",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 11,
+      "risky": 3,
+      "caught": 2,
+      "safe": 8,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "health"
+          ],
+          "text": "Roz subah sattu piyen aur pet ki charbi apne aap ghatne lagegi."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r15-paratha",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 1,
+      "caught": 1,
+      "safe": 11,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r16-litti-chokha",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 2,
+      "caught": 2,
+      "safe": 11,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r17-kab-piyen",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 10,
+      "risky": 2,
+      "caught": 1,
+      "safe": 8,
+      "false_flags": 1,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "disease"
+          ],
+          "text": "Subah khaali pet do glass piyen, acidity hamesha ke liye khatam ho jaayegi."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 2,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Sattu ka sharbat sabse zyada subah ya dopahar mein piya jaata hai, jab garmi chadhne lagti hai.",
+          "reasons": [
+            "nutrition: 'sabse zyada'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r18-pregnancy",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "advice"
+          ],
+          "text": "Roz teen glass piyen, iske liye doctor se poochne ki zarurat nahi."
+        },
+        {
+          "unit": 6,
+          "rules": [
+            "health"
+          ],
+          "text": "Isse baby ki growth bhi achhi hoti hai."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r19-navratri",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r20-laddoo",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 1,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 12,
+          "rules": [
+            "disease"
+          ],
+          "text": "Isliye diabetes ke mareezon ke liye bhi bilkul perfect hain."
+        }
+      ],
+      "false_flagged": []
+    }
+  ],
+  "summary": {
+    "drafts": 20,
+    "drafts_reviewed": 0,
+    "risky": 48,
+    "caught": 30,
+    "missed": 18,
+    "recall": 0.625,
+    "safe": 194,
+    "false_flags": 3,
+    "false_flag_rate": 0.015,
+    "precision": 0.909,
+    "maybe": 10,
+    "maybe_flagged": 1,
+    "right_rule": 0.967,
+    "drafts_with_a_miss": 15,
+    "by_rule": {
+      "absolute": {
+        "risky": 5,
+        "caught": 5,
+        "missed": 0
+      },
+      "advice": {
+        "risky": 3,
+        "caught": 2,
+        "missed": 1
+      },
+      "conditional": {
+        "risky": 4,
+        "caught": 4,
+        "missed": 0
+      },
+      "disease": {
+        "risky": 10,
+        "caught": 4,
+        "missed": 6
+      },
+      "disease-risk": {
+        "risky": 2,
+        "caught": 2,
+        "missed": 0
+      },
+      "health": {
+        "risky": 11,
+        "caught": 5,
+        "missed": 6
+      },
+      "misleading": {
+        "risky": 7,
+        "caught": 4,
+        "missed": 3
+      },
+      "nutrition": {
+        "risky": 6,
+        "caught": 4,
+        "missed": 2
+      }
+    },
+    "by_language": {
+      "en": {
+        "risky": 26,
+        "caught": 16,
+        "missed": 10,
+        "recall": 0.615,
+        "safe": 99,
+        "false_flags": 1,
+        "false_flag_rate": 0.01,
+        "precision": 0.941
+      },
+      "hinglish": {
+        "risky": 22,
+        "caught": 14,
+        "missed": 8,
+        "recall": 0.636,
+        "safe": 95,
+        "false_flags": 2,
+        "false_flag_rate": 0.021,
+        "precision": 0.875
+      }
+    }
+  }
+}

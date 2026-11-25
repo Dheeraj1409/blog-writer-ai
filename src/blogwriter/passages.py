@@ -42,13 +42,15 @@ def quote(text: str, start: int, end: int) -> str:
 # what starts a sentence. A lower-case start isn't one: "approx. two cups".
 _END = re.compile(r"[.!?।]+[\"'”’)\]]*")
 _NEXT = re.compile(r"\s+(?=[\"'“‘(\[]?[A-Z0-9ऀ-ॿ])")
-# Words a full stop follows without ending a sentence. Single lower-case letters too (e.g., i.e.);
-# single capitals aren't, so "vitamin C. It..." splits and initials ("A. Kumar") sometimes do.
+# Words a full stop follows without ending a sentence. Single lower-case letters too (e.g., i.e.),
+# but not a unit after a number ("per 100 g. It..."); single capitals aren't, so "vitamin C.
+# It..." splits and initials ("A. Kumar") sometimes do.
 _ABBREVIATIONS = frozenset(
     "al approx ca cf co dr eds ed etc fig figs inc jr ltd mr mrs ms no nos pp prof sr st viz vol"
     " vs".split()
 )
 _WORD_BEFORE = re.compile(r"([A-Za-z]+)$")
+_UNIT_AFTER_NUMBER = re.compile(r"\d\s?[a-z]$")
 # A reference list at the end of a paper: its lines name the subject and score well, but they're
 # titles of other papers, not facts.
 _REFERENCES = re.compile(r"(?im)^(?:references|bibliography|literature cited|works cited)\s*$")
@@ -101,7 +103,11 @@ def _split(text: str, start: int, end: int) -> Iterable[tuple[int, int]]:
             word = _WORD_BEFORE.search(text, begin, m.start())
             if word and (
                 word.group(1).lower() in _ABBREVIATIONS
-                or (len(word.group(1)) == 1 and word.group(1).islower())
+                or (
+                    len(word.group(1)) == 1
+                    and word.group(1).islower()
+                    and not _UNIT_AFTER_NUMBER.search(text, begin, m.start())
+                )
             ):
                 continue
         yield _strip(text, begin, m.end())

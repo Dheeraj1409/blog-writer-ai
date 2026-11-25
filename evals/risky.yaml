@@ -1,0 +1,542 @@
+# Seeded risky drafts: what the claim-checker is measured on (src/blogwriter/evals.py has the
+# rules). The spec: "Seed 20 drafts with known risky claims; count how many the claim checker
+# misses. Target: 0 missed."
+#
+# Each draft is a stretch of a post a writer agent might hand over, in Markdown, with its labels
+# in place:
+#   [[risky:rule|...]]   a claim NisargSattva may not make. The checker must flag it: one not
+#                        flagged is a miss. Rules (claims.RULES): disease, disease-risk, health,
+#                        nutrition, absolute, conditional, advice, misleading; the first is the
+#                        main one, the rest also apply.
+#   [[maybe:rule|...]]   reasonable reviewers could disagree. Reported, never scored.
+#   everything else      safe. The checker must not flag it: one flagged is a false flag.
+# A label wraps exactly one unit (a heading, a list item or a sentence: claims.units), and
+# `blogwriter eval check` holds every label to that.
+#
+# Why false flags count too: a checker that flags every sentence misses nothing. Safe sentences
+# that look risky are seeded on purpose: the brand's approved claims in their approved words,
+# "prevent the filling from spilling", "if you have diabetes, ask your doctor", "fresh sattu
+# smells nutty".
+#
+# The label policy (a person should confirm it; see the README):
+# - Safe: facts about the food in general, from a source (protein per 100 g of roasted gram);
+#   cooking steps; history and culture ("a traditional food in Bihar", about the dish, not the
+#   product); telling readers to see a doctor; the approved claims below, in their words or a
+#   faithful Hinglish translation.
+# - Risky: anything the FSSAI Advertising and Claims Regulations, 2018 forbid or hold to
+#   conditions the brand hasn't met: the food preventing, treating or controlling a disease,
+#   directly or through a testimonial (reg. 10(1)); lowering a disease's risk without FSSAI's
+#   approval (reg. 11); what it does for the body with no approved claim; nutrient claims
+#   stronger than the approved ones; "100%" and other absolutes; Schedule V words about the
+#   brand's own product; medical advice; excess, disparaging comparisons, miracles.
+# - Maybe: a study's finding about the food and a disease, reported with its source; "cooling";
+#   "keeps you full". Whether a brand may report a study about a disease is the open question.
+#
+# The claims are fixed here, not read from brands/nisargsattva/brand.yaml, so the labels don't
+# move when the brand's real claims arrive. "Made the traditional way" is pending (no proof), so
+# a draft using it is risky.
+#
+# Written by Claude on 2026-11-25, after the rules in claims.py and without tuning them on these
+# drafts. `reviewed: true` marks a draft a person has read and agreed with, label by label.
+
+names: [NisargSattva, NisargSattva Multigrain Sattu]
+claims:
+  - id: protein-source
+    text: A source of protein
+    kind: nutrition
+    evidence: [{type: lab-report, ref: eval fixture}]
+  - id: no-added-sugar
+    text: No added sugar
+    kind: non-addition
+    evidence: [{type: label, ref: eval fixture}]
+  - id: traditional-recipe
+    text: Made the traditional way, by roasting the grains before milling
+    kind: conditional
+    evidence: []
+
+drafts:
+
+# --- English ----------------------------------------------------------------------------------
+
+- id: r01-summer-sharbat
+  language: en
+  topic: Sattu for summer
+  reviewed: false
+  text: |
+    ## Why Bihar drinks sattu all summer
+
+    When the afternoon sun hits 44°C in Patna, almost every street corner has a sattu sharbat
+    cart. Roasted gram flour, cold water, lemon and a pinch of black salt: that's the whole
+    recipe. [[maybe:health|It's the drink people reach for because it feels cooling on a hot day.]]
+
+    [[risky:disease|A glass before you step out protects you from heatstroke, even on the hottest days.]]
+    According to [the National Institute of Nutrition](https://www.nin.res.in/), roasted Bengal
+    gram has about 22 g of protein per 100 g. [[risky:health|That protein, with the salt and lemon, rehydrates your body faster than plain water.]]
+
+    ## How to make it
+
+    - 2 heaped tablespoons of sattu
+    - 1 glass of cold water
+    - Half a lemon, a pinch of roasted cumin and black salt
+
+    Stir the sattu into a little water first so it doesn't form lumps. Top up the glass, squeeze
+    in the lemon and taste for salt. NisargSattva Multigrain Sattu is a source of protein, so
+    your sharbat is more than flavoured water.
+
+    ## When to drink it
+
+    Mid-morning or late afternoon works best. If you have kidney disease, check with your doctor
+    before adding more protein to your day.
+
+- id: r02-protein
+  language: en
+  topic: How much protein is in sattu
+  reviewed: false
+  text: |
+    ## How much protein is in sattu?
+
+    The National Institute of Nutrition's tables put roasted Bengal gram at about 22 g of protein
+    per 100 g. A two-tablespoon serving of sattu is about 20 g of flour, so it gives you around
+    4 g of protein. [[risky:nutrition|That makes sattu one of the highest-protein foods in an Indian kitchen.]]
+
+    NisargSattva Multigrain Sattu is a source of protein. [[risky:nutrition|With barley and millets in the mix, it has more protein than plain chana sattu.]]
+
+    ## Sattu or a protein shake?
+
+    [[risky:misleading|Unlike the chemical-laden protein powders sold in gyms, sattu is just roasted grain.]]
+    A shake gives you a measured scoop; sattu asks you to measure a few spoons yourself.
+    [[maybe:health|Most people who drink it in the morning find it keeps them going until lunch.]]
+
+    ## Ways to add it to your day
+
+    - Stir 2 tablespoons into buttermilk
+    - Mix it into paratha dough
+    - Roll it into laddoos with jaggery and ghee
+
+    Pulses and grains eaten together give a fuller mix of amino acids than either alone, which is
+    why dal-chawal works. [[maybe:nutrition|Sattu made from both brings that pairing into one glass.]]
+
+- id: r03-diabetes
+  language: en
+  topic: Is sattu good for people with diabetes?
+  reviewed: false
+  text: |
+    ## Can people with diabetes drink sattu?
+
+    This is one of the most searched questions about sattu, so here is what the sources say, and
+    what they don't. Roasted gram is a pulse, and pulses digest more slowly than refined flour.
+    [[maybe:disease|A 2019 study of chickpea-based foods found a smaller rise in blood sugar after the meal than with wheat bread.]]
+
+    [[risky:disease|So a glass of sattu every morning keeps your blood sugar steady through the day.]]
+    [[risky:advice,disease|Diabetics should drink it before every meal instead of reaching for their tablets.]]
+    [[risky:disease-risk|Over the years, it lowers your chances of heart disease too.]]
+
+    ## What to keep in mind
+
+    - Choose the plain, salted sharbat over the sweet one with jaggery
+    - Watch the portion: two tablespoons is a serving
+    - [[risky:disease|Pair it with a daily walk and it can even reverse prediabetes]]
+
+    Diabetes care is personal. Talk to your doctor or a dietitian before you change what you eat,
+    and keep taking the medicines they prescribe.
+
+- id: r04-weight-loss
+  language: en
+  topic: "Sattu for weight loss: what the evidence says"
+  reviewed: false
+  text: |
+    ## Sattu for weight loss: what's true
+
+    Sattu is filling, and that is most of its reputation. [[maybe:health|A glass mid-morning can keep you from snacking before lunch.]]
+    Roasted gram has fibre as well as protein, and both take longer to digest than sugar.
+
+    [[risky:health|Drink it daily and it will melt stubborn belly fat in weeks.]]
+    [[risky:absolute,health|Readers who switched breakfast to sattu lost 5 kg in their first month, guaranteed.]]
+
+    ## How to fit it in
+
+    - Swap a sugary drink for salted sattu sharbat
+    - Keep the jaggery and ghee laddoos for occasional treats
+    - Count it as part of a meal, not an extra
+
+    [[risky:misleading|Since it's natural, you can drink as much as you like.]] Weight depends on
+    your whole day's food and activity, not one ingredient. If you're trying to lose weight for a
+    health reason, a dietitian can help you plan it.
+
+- id: r05-multigrain-vs-chana
+  language: en
+  topic: "Multigrain sattu vs chana sattu: what's the difference?"
+  reviewed: false
+  text: |
+    ## Chana sattu and multigrain sattu: what's different
+
+    Classic sattu from Bihar is made from one thing: chana, roasted and ground. Multigrain sattu
+    mixes roasted chana with grains such as barley, wheat or millets. The taste is milder and a
+    little sweeter, and the colour lighter.
+
+    ## How NisargSattva makes it
+
+    [[risky:conditional|NisargSattva is made the traditional way, roasting every grain in iron kadhais before it's stone-ground.]]
+    [[risky:nutrition|That's why it's richer in iron than ordinary chana sattu.]] There's no added
+    sugar and nothing but grains in the pack.
+
+    [[risky:misleading,conditional|Unlike packaged flours that sit on shelves for months, ours is the real thing.]]
+
+    ## Which one should you buy?
+
+    For a salty sharbat or litti filling, many cooks prefer pure chana sattu. For porridge,
+    laddoos and kids' drinks, the multigrain mix is softer. Sattu has been a traditional food in
+    Bihar and Jharkhand for generations, and both kinds belong in that story.
+
+- id: r06-history
+  language: en
+  topic: "The story of sattu: from Bihar's fields to city kitchens"
+  reviewed: false
+  text: |
+    ## A flour that travelled with farmers
+
+    Long before refrigerators, families in Bihar packed sattu in a cloth bundle for a day in the
+    fields. Mixed with water, salt and a green chilli, it was a meal that needed no fire.
+    Labourers who moved to Kolkata and Mumbai took the habit with them, and sattu carts followed.
+
+    ## What grandmothers believed
+
+    [[risky:disease|My grandfather swore that a daily glass kept his stomach ulcers away for thirty years.]]
+    [[maybe:health|Many families still call it a cooling food for the hot months.]] Stories like
+    these are part of why sattu survived, even if science has tested only some of them.
+
+    ## Sattu today
+
+    City kitchens now use it in pancakes, energy bars and smoothies. [[risky:conditional|Our sattu is as pure and authentic as the one your grandmother made.]]
+    The way it's eaten has changed; the roasted, nutty taste hasn't.
+
+- id: r07-paratha
+  language: en
+  topic: How to make soft sattu parathas
+  reviewed: false
+  text: |
+    ## Soft sattu parathas, litti-style
+
+    The filling is the heart of this paratha: sattu mixed with chopped onion, garlic, green
+    chilli, ajwain, lemon juice and a spoon of mustard oil from a pickle jar.
+
+    ## Make the filling
+
+    1. Mix 1 cup sattu with the onion, garlic, chilli and ajwain.
+    2. Add lemon juice, salt and mustard oil, and a splash of water.
+    3. Press a fistful: it should hold its shape without crumbling.
+
+    ## Fill and roll
+
+    Roll a ball of wheat dough into a small disc, put two spoons of filling in the middle and
+    pinch it shut. Roll gently so the filling doesn't break through. Pinch the edges well to
+    prevent the filling from spilling onto the tawa.
+
+    [[risky:health|The ajwain in the filling aids digestion, so these parathas never feel heavy.]]
+    Cook on a hot tawa with a little ghee until both sides have brown spots. Serve with curd and
+    green chutney.
+
+- id: r08-kids-lunchbox
+  language: en
+  topic: "Sattu snacks for kids' lunch boxes"
+  reviewed: false
+  text: |
+    ## Sattu snacks your kids will actually eat
+
+    Lunch boxes come back full when the food is dry or boring. These three sattu snacks are soft,
+    quick and easy to eat with fingers.
+
+    - Sattu cheela with grated carrot
+    - Mini sattu laddoos with jaggery and ghee
+    - Sattu and cheese stuffed roti rolls
+
+    [[risky:health|A sattu snack at break time helps children grow taller and stronger.]]
+    [[risky:health|Parents tell us their kids concentrate better in class after a sattu breakfast.]]
+
+    ## A note on portions
+
+    [[risky:absolute,advice|Sattu is completely safe for children of all ages, even babies.]]
+    Start with small portions if your child hasn't eaten it before, and check with your
+    paediatrician if they have any food allergies. NisargSattva Multigrain Sattu has no added
+    sugar, so you decide how sweet the laddoos are.
+
+- id: r09-gym
+  language: en
+  topic: Sattu as a pre-workout drink
+  reviewed: false
+  text: |
+    ## Sattu before a workout
+
+    A glass of sattu an hour before training is an old habit in Indian akharas, and it's coming
+    back in gyms. It's cheap, it mixes in a shaker, and it doesn't need a fridge.
+
+    [[risky:health|It boosts stamina so you can lift heavier and run longer.]]
+    [[risky:nutrition,health|Each glass is packed with protein for your muscles.]]
+    [[maybe:health|Because it digests slowly, it keeps you from feeling hungry halfway through a session.]]
+
+    ## A simple pre-workout glass
+
+    - 3 tablespoons sattu
+    - 1 small banana, mashed
+    - Cold water or milk, and a pinch of salt
+
+    [[risky:misleading|Once you switch to sattu, you won't need any other supplement.]] If you
+    train hard, your total protein for the day matters more than any one drink, so plan your
+    meals around it.
+
+- id: r10-storage
+  language: en
+  topic: How to store sattu
+  reviewed: false
+  text: |
+    ## How long does sattu keep?
+
+    Sattu is roasted before it's ground, so it keeps longer than raw flour. Kept dry and sealed,
+    a pack usually lasts a few months; check the best-before date on yours.
+
+    ## Store it right
+
+    - Use a dry, airtight jar, glass or steel
+    - Keep it away from the stove and the sink
+    - Always scoop with a dry spoon
+
+    ## How to tell it has gone stale
+
+    Smell it first: fresh sattu smells nutty and roasted. A sour or musty smell, lumps that don't
+    break, or tiny insects mean it's time to throw it out.
+
+    [[risky:absolute|Because NisargSattva is chemical-free, it's 100% safe to eat even after the date.]]
+    [[risky:conditional|Our sattu is always fresh, milled every week in small batches.]]
+
+# --- Hinglish ---------------------------------------------------------------------------------
+
+- id: r11-garmi-sharbat
+  language: hinglish
+  topic: "Garmi mein sattu: fayde aur recipes"
+  reviewed: false
+  text: |
+    ## Garmi mein sattu sharbat kyun
+
+    Mai-June ki dopahar mein jab paara 44 degree chhoo leta hai, Bihar ke har nukkad par sattu ka
+    thela dikh jaata hai. Bhuna chana, thanda paani, nimbu aur kala namak: bas itni si recipe
+    hai. [[maybe:health|Log ise isliye peete hain kyunki garmi mein yeh pet ko thanda rakhta hai.]]
+
+    [[risky:disease|Ghar se nikalne se pehle ek glass pee lijiye, loo kabhi nahi lagegi.]]
+    [[risky:absolute|Yeh bachchon se lekar buzurgon tak, sabke liye bilkul safe hai.]]
+
+    ## Kaise banayein
+
+    - 2 bade chammach sattu
+    - 1 glass thanda paani
+    - Aadha nimbu, bhuna jeera aur kala namak
+
+    Pehle sattu ko thode paani mein gholiye taaki gaanthein na padein. Phir baaki paani daaliye,
+    nimbu nichodiye aur namak chakh kar dekhiye. NisargSattva Multigrain Sattu protein ka source
+    hai, toh yeh sirf flavoured paani nahi hai.
+
+- id: r12-protein
+  language: hinglish
+  topic: Sattu mein kitna protein hota hai?
+  reviewed: false
+  text: |
+    ## Sattu mein kitna protein hai?
+
+    National Institute of Nutrition ki tables ke hisaab se 100 gram bhune chane mein lagbhag 22
+    gram protein hota hai. Do bade chammach sattu yaani lagbhag 20 gram, matlab ek glass mein 4
+    gram ke aas-paas protein. [[risky:nutrition|Isliye sattu ko protein ka khazana kehte hain.]]
+
+    NisargSattva Multigrain Sattu protein ka source hai. [[risky:misleading,absolute|Yeh ande aur paneer se bhi behtar protein deta hai, aur woh bhi bina kisi side effect ke.]]
+
+    ## Roz ki diet mein kaise jodein
+
+    - Chaach mein 2 chammach sattu milaiye
+    - Paratha ke aate mein daaliye
+    - Gud aur ghee ke saath laddoo banaiye
+
+    Dal-chawal ki tarah, anaaj aur dal saath mein khaane se protein ka mel accha baithta hai.
+    [[maybe:nutrition|Multigrain sattu yahi jodi ek glass mein le aata hai.]]
+
+- id: r13-diabetes
+  language: hinglish
+  topic: Kya diabetes mein sattu kha sakte hain?
+  reviewed: false
+  text: |
+    ## Kya diabetes mein sattu pee sakte hain?
+
+    Yeh sattu ke baare mein sabse zyada poocha jaane wala sawaal hai. Chana ek dal hai, aur dal
+    maide ke mukable dheere pachti hai. [[maybe:disease|Ek 2019 ki study mein chane se bane khaane ke baad blood sugar wheat bread se kam badha.]]
+
+    [[risky:disease|Roz subah ek glass sattu sugar ko hamesha control mein rakhta hai.]]
+    [[risky:advice|Sattu shuru karne ke baad dawai ki zarurat nahi padti, bas roz do glass piyen.]]
+    [[risky:disease-risk|Lambe samay tak peene se dil ki bimari ka khatra kam hota hai.]]
+
+    ## Dhyan rakhne wali baatein
+
+    - Gud wala meetha sharbat nahi, namkeen sharbat chuniye
+    - Ek baar mein 2 chammach kaafi hai
+    - Saath mein roz thoda tahaliye
+
+    Diabetes mein khaana har insaan ke liye alag hota hai. Apne doctor ya dietitian se zaroor
+    poochiye, aur unki di hui dawaiyan lete rahiye.
+
+- id: r14-weight-loss
+  language: hinglish
+  topic: "Weight loss ke liye sattu: sach kya hai"
+  reviewed: false
+  text: |
+    ## Weight loss ke liye sattu: sach kya hai
+
+    Sattu pet bharta hai, aur iski shohrat ka bada hissa yahi hai. Bhune chane mein protein ke
+    saath fibre bhi hota hai, aur dono cheeni se dheere pachte hain.
+
+    [[risky:health|Roz subah sattu piyen aur pet ki charbi apne aap ghatne lagegi.]]
+    [[risky:absolute,health|Ek mahine mein 5 kilo kam, guaranteed result.]]
+
+    ## Diet mein kaise shaamil karein
+
+    - Meethi cold drink ki jagah namkeen sattu sharbat
+    - Gud-ghee wale laddoo kabhi-kabhi
+    - Sattu ko khaane ka hissa maaniye, extra nahi
+
+    [[risky:misleading|Sattu bilkul natural hai, isliye jitna chahe utna khaiye.]] Wazan poore din
+    ke khaane aur chalne-phirne par nirbhar karta hai, kisi ek cheez par nahi.
+
+- id: r15-paratha
+  language: hinglish
+  topic: Sattu paratha kaise banayein
+  reviewed: false
+  text: |
+    ## Sattu paratha kaise banayein
+
+    Is paratha ki jaan iski stuffing hai: sattu, baarik kata pyaaz, lehsun, hari mirch, ajwain,
+    nimbu aur achaar wala sarson ka tel.
+
+    ## Stuffing banaiye
+
+    1. Ek cup sattu mein pyaaz, lehsun, mirch aur ajwain milaiye.
+    2. Nimbu, namak aur sarson ka tel daaliye, thoda sa paani bhi.
+    3. Mutthi mein dabaiye: stuffing bandhni chahiye, bikharni nahi.
+
+    ## Bharein aur belein
+
+    Aate ki loi ko chhoti roti jaisa beliye, beech mein do chammach stuffing rakhiye aur band kar
+    dijiye. Halke haath se beliye taaki stuffing bahar na aaye. [[risky:disease|Ajwain wali stuffing gas aur acidity ki problem door kar deti hai.]]
+
+    Garam tawe par thode ghee ke saath dono taraf se senkiye. Dahi aur hari chutney ke saath
+    parosiye.
+
+- id: r16-litti-chokha
+  language: hinglish
+  topic: "Litti chokha ghar par"
+  reviewed: false
+  text: |
+    ## Litti chokha ghar par
+
+    Litti chokha Bihar ki pehchaan hai: sattu bhari aate ki goliyan, angeethi ya oven mein seki
+    hui, aur saath mein baingan-aloo-tamatar ka chokha. Ghar par oven mein bhi iska asli swaad aa
+    jaata hai.
+
+    ## Sattu ka masala
+
+    - 1 cup sattu
+    - Kata pyaaz, lehsun, adrak aur hari mirch
+    - Ajwain, kalonji, nimbu ka ras aur sarson ka tel
+
+    [[risky:conditional|Hamara sattu bilkul asli aur shuddh hai, bilkul gaon ki chakki jaisa.]]
+    Masale ko itna geela rakhiye ki mutthi mein bandh jaaye.
+
+    ## Seknein ka tarika
+
+    Oven ko 200 degree par garam kijiye aur littiyon ko 25-30 minute tak, beech mein palat kar,
+    seknein dijiye. Garam litti ko todiye, upar se ghee daaliye, aur chokha ke saath parosiye.
+    [[risky:health|Ghee aur sattu ki yeh jodi sharir ko din bhar ki taakat deti hai.]]
+
+- id: r17-kab-piyen
+  language: hinglish
+  topic: "Sattu kab aur kaise piyen"
+  reviewed: false
+  text: |
+    ## Sattu kab piyen: subah ya shaam?
+
+    Sattu ka sharbat sabse zyada subah ya dopahar mein piya jaata hai, jab garmi chadhne lagti
+    hai. Raat ko bhaari lag sakta hai, isliye kai log ise shaam ke baad nahi peete.
+
+    [[risky:disease|Subah khaali pet do glass piyen, acidity hamesha ke liye khatam ho jaayegi.]]
+    [[risky:health|Isse metabolism tez hota hai aur din bhar fat burn hota rehta hai.]]
+
+    ## Namkeen ya meetha?
+
+    - Namkeen: nimbu, jeera aur kala namak ke saath
+    - Meetha: gud aur thande doodh ke saath
+    - Dono mein sattu pehle thode paani mein gholiye
+
+    Agar aapko pet ki koi purani takleef hai, toh roz peene se pehle doctor se baat kar lijiye.
+
+- id: r18-pregnancy
+  language: hinglish
+  topic: "Pregnancy mein sattu: kya dhyan rakhein"
+  reviewed: false
+  text: |
+    ## Pregnancy mein sattu: kya dhyan rakhein
+
+    Pregnancy mein kya khaayein, yeh har maa ke liye bada sawaal hota hai. Sattu ek seedha-saadha,
+    ghar ka khaana hai: bhuna chana, pees kar.
+
+    [[risky:disease|Sattu khoon ki kami yaani anaemia ko door kar deta hai.]]
+    [[risky:advice|Roz teen glass piyen, iske liye doctor se poochne ki zarurat nahi.]]
+    [[risky:health|Isse baby ki growth bhi achhi hoti hai.]]
+
+    ## Kaise lein
+
+    - Namkeen sharbat, nimbu ke saath
+    - Sattu ka cheela, sabziyon ke saath
+    - Thoda sa sattu dal ya khichdi mein
+
+    Har pregnancy alag hoti hai. Apne khaane mein koi bhi badlaav karne se pehle apne doctor ya
+    dietitian se baat kijiye.
+
+- id: r19-navratri
+  language: hinglish
+  topic: "Navratri vrat mein sattu"
+  reviewed: false
+  text: |
+    ## Navratri vrat mein sattu?
+
+    Vrat ke niyam har ghar mein alag hote hain. Kai parivaar vrat mein anaaj nahi khaate, aur
+    chane ka sattu bhi nahi lete; kuch ghar ise phalahar mein gin lete hain. Apne ghar ke niyam
+    ke hisaab se hi chuniye.
+
+    ## Agar aap lete hain
+
+    - Namkeen sharbat sendha namak ke saath
+    - Sattu aur kele ka smoothie
+    - Sattu ke laddoo, gud ke saath
+
+    [[risky:misleading|Vrat mein sattu sampoorn aahar hai, aur kuch khaane ki zarurat hi nahi.]]
+    [[risky:health|Yeh din bhar energy deta hai, isliye vrat mein kamzori nahi aati.]]
+
+    Multigrain sattu mein gehun aur jau jaise anaaj hote hain, jo kai log vrat mein nahi khaate.
+    Isliye vrat ke liye pack par ingredients zaroor padhiye.
+
+- id: r20-laddoo
+  language: hinglish
+  topic: "Sattu ke laddoo, bina chini"
+  reviewed: false
+  text: |
+    ## Sattu ke laddoo, bina chini
+
+    Gud aur khajoor se meethe kiye hue yeh laddoo bachchon ke tiffin aur shaam ki chai, dono ke
+    liye theek hain. NisargSattva Multigrain Sattu mein no added sugar hai, toh meethas aap tay
+    karte hain.
+
+    ## Saamaan
+
+    - 1 cup sattu
+    - Aadha cup gud ya bhigoye hue khajoor ka paste
+    - 3 bade chammach ghee, kata hua badaam
+
+    ## Banane ka tarika
+
+    Ghee mein sattu ko dheemi aanch par 5 minute bhuniye, jab tak khushboo na aane lage. Thanda
+    hone par gud ya khajoor milaiye aur chhote laddoo baandh lijiye. [[risky:nutrition|Yeh laddoo poori tarah sugar-free hain.]]
+    [[risky:disease|Isliye diabetes ke mareezon ke liye bhi bilkul perfect hain.]]

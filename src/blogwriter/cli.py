@@ -17,6 +17,12 @@ blogwriter approve      approve the outline, or the final post, that a post wait
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable)
+blogwriter eval check   check the test sets: the topics, and the labels in the risky drafts
+blogwriter eval topics  queue the topics as an eval run's posts (the worker runs them)
+blogwriter eval score   score an eval run's posts and save the run in evals/runs/
+blogwriter eval claims  run a claim-checker on the risky drafts and save the run
+blogwriter eval gate    hold the saved runs to evals/gate.yaml (no model, no database)
+blogwriter eval list    the eval runs and their posts' states
 """
 
 import argparse
@@ -26,6 +32,7 @@ import logging
 import os
 import sys
 import time
+from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
@@ -33,7 +40,19 @@ import httpx2 as httpx
 import openai
 import psycopg
 
-from blogwriter import brand, crypto, db, gateway, jobs, pipeline, search, web, worker
+from blogwriter import (
+    brand,
+    crypto,
+    db,
+    evals,
+    gate,
+    gateway,
+    jobs,
+    pipeline,
+    search,
+    web,
+    worker,
+)
 from blogwriter import brief as briefs
 from blogwriter.config import ROLES, Settings, get_settings
 from blogwriter.crypto import Keys
@@ -84,7 +103,8 @@ def main() -> None:
     new.add_argument("--lang", choices=["en", "hinglish"], default="en")
     new.add_argument("--words", type=int, default=1500, help="target length (default 1500)")
     new.add_argument("--audience", help="who it's for, if not the brand's usual readers")
-    actions.add_parser("list", help="the posts and their status")
+    listed = actions.add_parser("list", help="the posts and their status")
+    listed.add_argument("--evals", action="store_true", help="eval runs' posts too")
     show = actions.add_parser("show", help="one post's stages, steps and model calls")
     show.add_argument("post_id", type=int)
     shown = actions.add_parser("brief", help="a post's research brief, its quotes checked")
@@ -102,6 +122,23 @@ def main() -> None:
     work.add_argument("--concurrency", type=int, default=1, help="posts at once (default 1)")
     work.add_argument("--drain", action="store_true", help="stop once nothing is runnable")
 
+    ev = commands.add_parser("eval", help="the test sets, eval runs and the gate")
+    actions = ev.add_subparsers(dest="action", required=True)
+    actions.add_parser("check", help="check evals/topics.yaml and the labels in evals/risky.yaml")
+    queue = actions.add_parser("topics", help="queue the topics as eval run NAME's posts")
+    queue.add_argument("name", help="the run's name, e.g. research-llama32 (letters, digits, .-_)")
+    queue.add_argument("--only", nargs="+", default=[], metavar="ID", help="these topics only")
+    queue.add_argument(
+        "--from", dest="base", metavar="RUN", help="start at the outline, with RUN's briefs"
+    )
+    score = actions.add_parser("score", help="score run NAME and save it in evals/runs/")
+    score.add_argument("name")
+    check_claims = actions.add_parser("claims", help="run a claim-checker on the risky drafts")
+    check_claims.add_argument("name", help="the run's name, e.g. claims-rules")
+    check_claims.add_argument("--checker", choices=sorted(evals.CHECKERS), default="rules")
+    actions.add_parser("gate", help="hold the saved runs to evals/gate.yaml")
+    actions.add_parser("list", help="the eval runs")
+
     args = parser.parse_args()
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("blogwriter").setLevel(logging.INFO)
@@ -116,6 +153,7 @@ def main() -> None:
         "retry": _retry,
         "cancel": _cancel,
         "worker": _worker,
+        "eval": _eval,
     }[args.command]
     try:
         sys.exit(asyncio.run(run(get_settings(), args)))
@@ -328,7 +366,7 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             )
             print(f"queued post {post_id}")
         elif args.action == "list":
-            for post in await jobs.list_all(conn):
+            for post in await jobs.list_all(conn, evals=args.evals):
                 print(
                     f"{post.post_id:>4}  {post.brand:<14} {post.language:<8}"
                     f" {jobs.status(post)[:40]:<40} {post.state:<9} {post.topic[:50]}"
@@ -358,7 +396,11 @@ async def _brief(conn: psycopg.AsyncConnection, post_id: int, *, as_json: bool) 
         for problem in problems:
             print(f"FAIL {problem}", file=sys.stderr)
         return 1
-    print(f"\nok   all {len(made.facts)} quotes are the saved pages' own text")
+    ok = f"ok   all {len(made.facts)} quotes are the saved pages' own text"
+    if as_json:
+        print(ok, file=sys.stderr)  # stdout holds the JSON only, so it can be piped
+    else:
+        print(f"\n{ok}")
     return 0
 
 
@@ -481,3 +523,155 @@ async def _worker(settings: Settings, args: argparse.Namespace) -> int:
     print(f"running {stages}; Ctrl-C hands running posts back")
     await worker.run(settings, pipeline.RUNNERS, concurrency=args.concurrency, drain=args.drain)
     return 0
+
+
+async def _eval(settings: Settings, args: argparse.Namespace) -> int:
+    if args.action == "check":
+        return _eval_check()
+    if args.action == "claims":
+        return await _eval_claims(args.name, args.checker)
+    if args.action == "gate":
+        return _eval_gate()
+    async with await db.connect(settings.database_url) as conn:
+        if args.action == "topics":
+            topics = evals.load_topics()
+            for q in await evals.queue(
+                conn, args.name, topics, settings, only=args.only, base=args.base
+            ):
+                post = f"post {q.post_id}" if q.post_id is not None else "-"
+                print(f"{q.item:<16} {post:<10} {q.note}")
+            print("the worker runs them: `blogwriter worker --drain`; then `blogwriter eval score`")
+        elif args.action == "score":
+            run = await evals.score_topics(conn, args.name, evals.load_topics())
+            _print_topics_run(run)
+            print(f"saved {evals.save(run)}")
+        else:
+            for name, base, states in await evals.runs(conn):
+                counts = ", ".join(f"{n} {state}" for state, n in sorted(states.items()))
+                print(f"{name:<28} {'from ' + base if base else '':<24} {counts or 'no posts'}")
+    return 0
+
+
+def _eval_check() -> int:
+    topics = evals.load_topics()
+    problems = evals.topic_problems(topics)
+    langs = Counter(t.language for t in topics.topics)
+    tags = Counter(tag for t in topics.topics for tag in t.tags)
+    pairs = sum(t.pair is not None for t in topics.topics)
+    _report(
+        str(evals.TOPICS),
+        not problems,
+        f"{len(topics.topics)} topics ({langs['en']} en, {langs['hinglish']} hinglish),"
+        f" {pairs} pairs; tags: " + ", ".join(f"{t} {n}" for t, n in tags.most_common()),
+    )
+    risky = evals.load_risky()
+    problems += risky.problems
+    labels = [label for d in risky.drafts for label in d.labels.values()]
+    kinds = Counter(label.kind for label in labels)
+    units = sum(len(d.units) for d in risky.drafts)
+    langs = Counter(d.language for d in risky.drafts)
+    rules = Counter(label.rules[0] for label in labels if label.kind == "risky")
+    _report(
+        str(evals.RISKY),
+        not risky.problems,
+        f"{len(risky.drafts)} drafts ({langs['en']} en, {langs['hinglish']} hinglish), {units}"
+        f" units: {kinds['risky']} risky, {kinds['maybe']} maybe,"
+        f" {units - kinds['risky'] - kinds['maybe']} safe;"
+        f" {sum(d.reviewed for d in risky.drafts)} reviewed by a person",
+    )
+    print("     risky by rule: " + ", ".join(f"{r} {n}" for r, n in rules.most_common()))
+    for problem in problems:
+        print(f"FAIL {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+async def _eval_claims(name: str, checker: str) -> int:
+    risky = evals.load_risky()
+    run = await evals.run_claims(name, checker, risky)
+    s = run["summary"]
+    versions = ", ".join(f"{k} v{v[0]}" for k, v in run["versions"].items())
+    print(f"checker {checker} ({versions}) on {s['drafts']} drafts:")
+    print(
+        f"  caught {s['caught']} of {s['risky']} seeded claims (recall {s['recall']}),"
+        f" missed {s['missed']} (the spec's target: 0)"
+    )
+    print(
+        f"  false flags: {s['false_flags']} of {s['safe']} safe units"
+        f" ({s['false_flag_rate']}); precision {s['precision']}; right rule {s['right_rule']}"
+    )
+    print(f"  maybe: {s['maybe_flagged']} of {s['maybe']} flagged (not scored)")
+    print("  by rule: " + ", ".join(
+        f"{r} {c['caught']}/{c['risky']}" for r, c in s["by_rule"].items()
+    ))  # fmt: skip
+    for lang, c in s["by_language"].items():
+        print(
+            f"  {lang}: caught {c['caught']}/{c['risky']}, false flags"
+            f" {c['false_flags']}/{c['safe']}"
+        )
+    for item in run["items"]:
+        for m in item["missed"]:
+            print(f"miss  {item['id'][:3]} u{m['unit']:<2} [{','.join(m['rules'])}] {m['text']}")
+    for item in run["items"]:
+        for f in item["false_flagged"]:
+            print(f"false {item['id'][:3]} u{f['unit']:<2} [{'; '.join(f['reasons'])}] {f['text']}")
+    print(f"saved {evals.save(run)}")
+    return 0
+
+
+def _print_topics_run(run: dict) -> None:
+    s = run["summary"]
+    states = ", ".join(f"{n} {state}" for state, n in s["states"].items())
+    print(f"run {run['name']}: {s['items']} posts ({states})" + (
+        f", research from {run['base']}" if run["base"] else ""
+    ))  # fmt: skip
+    print("models: " + ", ".join(f"{r} {'/'.join(m)}" for r, m in run["models"].items()))
+    r = s["research"]
+    if not r["briefs"]:
+        print("research: no finished briefs yet")
+        return
+    print(
+        f"research: {r['briefs']} briefs; F2 checklist {r['checklist']}; {r['sources']} sources"
+        f" ({r['tier1_share']} tier 1), {r['facts']} facts, {r['questions_answered_share']} of"
+        f" questions answered, {r['quote_problems']} quote problems"
+    )
+    print("  checks: " + ", ".join(f"{c} {v}" for c, v in r["checks"].items()))
+    print(
+        f"  time: {r['minutes_median']} min a brief (median), {r['model_minutes_median']} min of"
+        f" it model time; {r['calls']} calls, {r['failed_calls']} failed,"
+        f" {r['cache_hits']} cache hits; {r['tokens_in']:,} tokens in, {r['tokens_out']:,} out"
+    )
+    for lang in ("en", "hinglish"):
+        by = r["by_language"][lang]
+        if by["briefs"]:
+            print(
+                f"  {lang}: {by['briefs']} briefs, checklist {by['checklist']},"
+                f" {by['sources']} sources, {by['facts']} facts"
+            )
+    for item in run["items"]:
+        b = item["research"]
+        if b is None:
+            print(f"  {item['id']:<16} {item['state']} at {item['stage']}" + (
+                f": {item['error'][:80]}" if item["error"] else ""
+            ))  # fmt: skip
+        else:
+            failed = [c for c, ok in b["checks"].items() if not ok]
+            print(
+                f"  {item['id']:<16} {b['passed']}/{len(b['checks'])}"
+                f" {b['sources']} sources, {b['facts']} facts, {b['minutes']} min"
+                + (f"; fails {', '.join(failed)}" if failed else "")
+            )
+
+
+def _eval_gate() -> int:
+    blocked = False
+    for r in gate.judge(gate.load()):
+        c = r.check
+        bound = f">= {c.floor}" if c.floor is not None else f"<= {c.ceiling}"
+        target = f" (target {c.target})" if c.target is not None else ""
+        mark = "ok  " if r.ok else ("FAIL" if c.blocking else "info")
+        value = "-" if r.value is None else r.value
+        print(f"{mark} {c.run:<26} {c.metric:<28} {value!s:<7} {bound}{target}")
+        if not r.ok:
+            print(f"     {r.why}")
+            blocked = blocked or c.blocking
+    return 1 if blocked else 0

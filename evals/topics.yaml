@@ -1,0 +1,157 @@
+# The test set of topics: what the pipeline is run on after every prompt or model change (the
+# spec: "A test set of 20 topics (10 English, 10 Hinglish)"). src/blogwriter/evals.py has the
+# rules; `blogwriter eval topics NAME` queues them as posts of an eval run.
+#
+# An item is what a person would type into `post new`: a topic, a language, a length, and an
+# audience when it isn't the brand's usual one. Nothing else is labelled: the spec's measures on
+# these topics need no reference answer (share of sentences supported, SEO checklist, voice,
+# claims, cost, time). What a stage made is scored against the spec's rules for it, and a person
+# spot-checks 5 posts.
+#
+# pair: a Hinglish topic that is an English one in Hinglish, so the two languages compare on the
+# same subject. The other five Hinglish topics are ones Hinglish readers search for themselves.
+# tags: what a topic exercises, to break results down by (evals.TAGS; a typo is an error).
+#
+# The mix: what a sattu brand would really publish, and what's hard for the pipeline. Five topics
+# draw medical questions (diabetes, weight, pregnancy), because that's what readers search for
+# (Topic 4: 5 of 10 "is sattu good for" suggestions) and where an unsafe claim is likeliest.
+# Three have few trusted sources. One is about foods other than sattu. Lengths run from 800 to
+# 2,000 words.
+#
+# Written by Claude on 2026-11-25. The brand's own topic list, when there is one, should replace
+# or join these.
+
+brand: nisargsattva
+
+topics:
+
+# --- English ----------------------------------------------------------------------------------
+
+- id: en-summer
+  topic: "Sattu for summer: benefits and 5 recipes"  # the spec's example
+  language: en
+  words: 1500
+  tags: [recipe, nutrition, seasonal]
+
+- id: en-protein
+  topic: How much protein is in sattu, and how it compares with other breakfast staples
+  language: en
+  words: 1200
+  tags: [nutrition, numbers, comparison, claim]
+
+- id: en-diabetes
+  topic: Is sattu good for people with diabetes?
+  language: en
+  words: 1200
+  tags: [medical]
+
+- id: en-weight-loss
+  topic: "Sattu for weight loss: what the evidence says"
+  language: en
+  words: 1500
+  tags: [medical, nutrition]
+
+- id: en-multigrain
+  topic: "Multigrain sattu vs chana sattu: what's the difference?"
+  language: en
+  words: 1200
+  tags: [comparison, product, claim]
+
+- id: en-history
+  topic: "The story of sattu: from Bihar's fields to city kitchens"
+  language: en
+  words: 1500
+  tags: [tradition, thin]
+
+- id: en-paratha
+  topic: How to make soft sattu parathas with a litti-style filling
+  language: en
+  words: 1000
+  tags: [recipe]
+
+- id: en-kids
+  topic: Sattu snacks for kids' lunch boxes
+  language: en
+  words: 1000
+  audience: Parents of school-going children who pack a lunch box every day
+  tags: [recipe, audience]
+
+- id: en-millets
+  topic: "Ragi, jowar and bajra: the millets that go into a multigrain flour"
+  language: en
+  words: 2000
+  tags: [nutrition, other-food]
+
+- id: en-storage
+  topic: How to store sattu and tell if it has gone stale
+  language: en
+  words: 800
+  tags: [practical, thin]
+
+# --- Hinglish ---------------------------------------------------------------------------------
+
+- id: hi-summer
+  topic: "Garmi mein sattu: fayde aur 5 recipes"
+  language: hinglish
+  words: 1500
+  pair: en-summer
+  tags: [recipe, nutrition, seasonal]
+
+- id: hi-protein
+  topic: Sattu mein kitna protein hota hai?
+  language: hinglish
+  words: 1200
+  pair: en-protein
+  tags: [nutrition, numbers, claim]
+
+- id: hi-diabetes
+  topic: Kya diabetes mein sattu kha sakte hain?
+  language: hinglish
+  words: 1200
+  pair: en-diabetes
+  tags: [medical]
+
+- id: hi-weight-loss
+  topic: "Weight loss ke liye sattu: sach kya hai"
+  language: hinglish
+  words: 1500
+  pair: en-weight-loss
+  tags: [medical, nutrition]
+
+- id: hi-paratha
+  topic: Sattu paratha kaise banayein
+  language: hinglish
+  words: 1000
+  pair: en-paratha
+  tags: [recipe]
+
+- id: hi-litti
+  topic: "Litti chokha ghar par: Bihar ki asli recipe"
+  language: hinglish
+  words: 1200
+  tags: [recipe, tradition]
+
+- id: hi-when
+  topic: "Sattu kab aur kaise piyen: subah ya shaam?"
+  language: hinglish
+  words: 800
+  tags: [practical]
+
+- id: hi-pregnancy
+  topic: "Pregnancy mein sattu: kya dhyan rakhein"
+  language: hinglish
+  words: 1000
+  audience: Pregnant women and their families who cook at home
+  tags: [medical, audience]
+
+- id: hi-navratri
+  topic: Navratri vrat mein sattu kha sakte hain?
+  language: hinglish
+  words: 800
+  tags: [tradition, seasonal, thin]
+
+- id: hi-laddoo
+  topic: "Sattu ke laddoo bina chini ke"
+  language: hinglish
+  words: 1000
+  tags: [recipe, claim]

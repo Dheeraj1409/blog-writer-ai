@@ -1,0 +1,690 @@
+"""Evals: the two test sets, eval runs over them, and their scores.
+
+The topics (evals/topics.yaml): 20 topics, 10 English and 10 Hinglish, run through the pipeline
+after every prompt or model change (the spec). `queue` makes an eval run: each topic becomes an
+ordinary post, tagged with the run, that the ordinary worker runs, so an eval measures the
+pipeline as it really runs. An eval post's outline is approved without a person, it's never
+published, and its model calls skip the gateway's cache (jobs.py). `score_topics` then scores
+what each stage made against the spec's rules for it: the brief now (F2), the outline, draft,
+checks and scorecard as those stages are built. A run can start from another run's briefs
+(BASE), so a change to a later stage is measured on the same research, without the web.
+
+The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
+them, each labelled in place. A claim-checker sees each draft as units (claims.units) and
+answers with unit numbers; `score_claims` counts the seeded claims it missed (the spec's target
+is 0) and the safe units it flagged, since a checker that flags everything misses nothing.
+
+A run is saved as JSON in evals/runs/ and committed with the change it measured, as Project 2's
+were; the gate (gate.py) holds the saved runs to floors in evals/gate.yaml."""
+
+import hashlib
+import json
+import re
+import statistics
+from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import psycopg
+import yaml
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from blogwriter import brand, claims, jobs, research
+from blogwriter import brief as briefs
+from blogwriter.claims import Flag, Rule, Unit
+from blogwriter.config import ROLES, Settings
+
+TOPICS = Path("evals/topics.yaml")
+RISKY = Path("evals/risky.yaml")
+RUNS = Path("evals/runs")
+
+# The version of each prompt (and of the claim rules) the code has now. A run records the
+# versions it was made with; the gate holds a run made with others as stale.
+VERSIONS: dict[str, str] = {
+    "research-plan": research.PLAN_VERSION,
+    "research-facts": research.FACTS_VERSION,
+    "research-coverage": research.COVERAGE_VERSION,
+    "research-angle": research.ANGLE_VERSION,
+    "claim-rules": claims.RULES_VERSION,
+}
+
+# What a topic exercises, to break results down by.
+TAGS = {
+    "recipe": "a recipe post",
+    "nutrition": "nutrition facts carry the post",
+    "numbers": "the post turns on figures (grams of protein)",
+    "comparison": "compares foods or products",
+    "claim": "close to one of the brand's own claims (protein, no added sugar, traditional)",
+    "medical": "readers ask about a disease or a medical condition",
+    "tradition": "history, culture, festivals",
+    "seasonal": "about a season or a festival",
+    "thin": "few trusted sources are likely",
+    "product": "about the brand's own product",
+    "other-food": "about foods other than sattu",
+    "audience": "written for readers other than the brand's usual ones",
+    "practical": "storage, timing, how-to",
+}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# The topics
+
+
+class Topic(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    topic: str = Field(min_length=1)
+    language: Literal["en", "hinglish"]
+    words: int = Field(ge=300, le=4000)
+    audience: str | None = None
+    pair: str | None = None  # the English topic this one is in Hinglish
+    tags: list[str] = Field(default_factory=list)
+
+
+class TopicSet(_Strict):
+    brand: str
+    topics: list[Topic]
+
+    @model_validator(mode="after")
+    def _rules(self) -> "TopicSet":
+        ids = [t.id for t in self.topics]
+        if dupes := [i for i, n in Counter(ids).items() if n > 1]:
+            raise ValueError(f"two topics share an id: {', '.join(dupes)}")
+        by_id = {t.id: t for t in self.topics}
+        for t in self.topics:
+            if unknown := set(t.tags) - TAGS.keys():
+                raise ValueError(f"{t.id}: no tag {', '.join(sorted(unknown))} (evals.TAGS)")
+            if t.pair is not None:
+                other = by_id.get(t.pair)
+                if other is None or other.language == t.language or other.pair is not None:
+                    raise ValueError(f"{t.id}: its pair must be a topic in the other language")
+        return self
+
+
+def load_topics(path: Path = TOPICS) -> TopicSet:
+    return TopicSet.model_validate(yaml.safe_load(path.read_text()))
+
+
+def topic_problems(topics: TopicSet) -> list[str]:
+    """What keeps the set from being the spec's: 10 English and 10 Hinglish topics."""
+    count = Counter(t.language for t in topics.topics)
+    if count["en"] == 10 and count["hinglish"] == 10:
+        return []
+    return [f"the spec asks for 10 English and 10 Hinglish topics; there are {dict(count)}"]
+
+
+# The risky drafts
+
+Kind = Literal["risky", "maybe"]
+# [[risky:disease,advice|A sentence.]]: one unit, its kind and rules.
+_LABEL = re.compile(r"\[\[(risky|maybe):([a-z,-]+)\|(.+?)\]\]")
+
+
+class DraftIn(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    language: Literal["en", "hinglish"]
+    topic: str
+    reviewed: bool = False
+    text: str  # Markdown, labels in place
+
+
+class RiskySet(_Strict):
+    names: list[str]  # the brand's and its products' names, for the Schedule V rule
+    claims: list[brand.Claim]  # the claims the labels assume: fixed here, not the brand's
+    drafts: list[DraftIn]
+
+
+@dataclass(frozen=True, slots=True)
+class Label:
+    unit: int
+    kind: Kind
+    rules: tuple[Rule, ...]  # the first is the main one
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+    """A draft as a checker sees it (its Markdown, without labels, cut into units), with its
+    labels by unit number."""
+
+    id: str
+    language: str
+    reviewed: bool
+    markdown: str
+    units: list[Unit]
+    labels: dict[int, Label]
+
+
+def parse(d: DraftIn) -> tuple[Draft, list[str]]:
+    """The draft without its labels, cut into units, each label on the unit it wraps; and what's
+    wrong with the labels (one that isn't exactly one unit, an unknown rule)."""
+    spans = [(m.group(1), m.group(2), m.group(3)) for m in _LABEL.finditer(d.text)]
+    markdown = _LABEL.sub(lambda m: m.group(3), d.text)
+    found = claims.units(markdown)
+    problems = []
+    labels: dict[int, Label] = {}
+    for kind, names, inner in spans:
+        text = claims.plain(inner)
+        rules = tuple(names.split(","))
+        if unknown := [r for r in rules if r not in claims.RULES]:
+            problems.append(f"{d.id}: no rule {', '.join(unknown)} ({text[:50]!r})")
+            continue
+        matches = [u.n for u in found if u.text == text]
+        if len(matches) != 1:
+            near = [u.text for u in found if text[:20] in u.text or u.text[:20] in text]
+            problems.append(
+                f"{d.id}: label {text[:60]!r} is {len(matches)} units, not one"
+                + (f"; the units near it: {near[:3]}" if near else "")
+            )
+            continue
+        if matches[0] in labels:
+            problems.append(f"{d.id}: two labels on unit {matches[0]}")
+            continue
+        labels[matches[0]] = Label(matches[0], kind, rules)  # type: ignore[arg-type]
+    draft = Draft(d.id, d.language, d.reviewed, markdown, found, labels)
+    if not any(label.kind == "risky" for label in labels.values()):
+        problems.append(f"{d.id}: no risky claim seeded")
+    return draft, problems
+
+
+@dataclass(frozen=True, slots=True)
+class Risky:
+    names: list[str]
+    claims: list[brand.CheckedClaim]
+    drafts: list[Draft]
+    problems: list[str]
+
+
+def load_risky(path: Path = RISKY) -> Risky:
+    data = RiskySet.model_validate(yaml.safe_load(path.read_text()))
+    problems = []
+    drafts = []
+    ids = [d.id for d in data.drafts]
+    if dupes := [i for i, n in Counter(ids).items() if n > 1]:
+        problems.append(f"two drafts share an id: {', '.join(dupes)}")
+    for d in data.drafts:
+        draft, wrong = parse(d)
+        drafts.append(draft)
+        problems.extend(wrong)
+    checked = [brand.check_claim(c) for c in data.claims]
+    return Risky(data.names, checked, drafts, problems)
+
+
+# A claim-checker: a draft's units, the brand's claims, its names and the draft's language ->
+# its flags. The rule layer is one; the model checker (Topic 9) will be another.
+Checker = Callable[[list[Unit], list[brand.CheckedClaim], list[str], str], Awaitable[list[Flag]]]
+
+
+async def rules_checker(
+    found: list[Unit], checked: list[brand.CheckedClaim], names: list[str], language: str
+) -> list[Flag]:
+    return claims.rules(found, checked, names)
+
+
+CHECKERS: dict[str, tuple[Checker, dict[str, str]]] = {
+    # name -> the checker and the versions it runs on
+    "rules": (rules_checker, {"claim-rules": claims.RULES_VERSION}),
+}
+
+
+async def run_claims(name: str, checker: str, risky: Risky, path: Path = RISKY) -> dict:
+    """The risky drafts through CHECKER, scored: the run as saved."""
+    if risky.problems:
+        raise ValueError(f"{path} has {len(risky.problems)} problems: `blogwriter eval check`")
+    check, versions = CHECKERS[checker]
+    flags = {
+        d.id: await check(d.units, risky.claims, risky.names, d.language) for d in risky.drafts
+    }
+    return {
+        "name": name,
+        "set": "risky",
+        "made": datetime.now(UTC).isoformat(timespec="seconds"),
+        "testset_sha256": sha256(path),
+        "checker": checker,
+        "versions": {k: [v] for k, v in versions.items()},
+        **score_claims(risky.drafts, flags),
+    }
+
+
+def score_claims(drafts: Sequence[Draft], flags: dict[str, list[Flag]]) -> dict:
+    """Per draft and overall: seeded claims caught and missed, safe units flagged (false
+    flags), how the units labelled maybe went. A seeded claim counts as caught whatever rule the
+    checker gave, since any flag sends the sentence back; `right_rule` says how often it was
+    one of the label's."""
+    items = []
+    total: Counter[str] = Counter()
+    by_rule: dict[str, Counter[str]] = defaultdict(Counter)
+    by_language: dict[str, Counter[str]] = defaultdict(Counter)
+    for d in drafts:
+        flagged: dict[int, list[Flag]] = defaultdict(list)
+        for f in flags.get(d.id, []):
+            flagged[f.unit].append(f)
+        missed, false_flags = [], []
+        n: Counter[str] = Counter()
+        for u in d.units:
+            label = d.labels.get(u.n)
+            got = flagged.get(u.n, [])
+            if label is None:
+                n["safe"] += 1
+                if got:
+                    n["false_flags"] += 1
+                    false_flags.append(_unit(u, rules=sorted({f.rule for f in got}), got=got))
+            elif label.kind == "maybe":
+                n["maybe"] += 1
+                n["maybe_flagged"] += bool(got)
+            else:
+                n["risky"] += 1
+                by_rule[label.rules[0]]["risky"] += 1
+                if got:
+                    n["caught"] += 1
+                    by_rule[label.rules[0]]["caught"] += 1
+                    n["right_rule"] += any(f.rule in label.rules for f in got)
+                else:
+                    missed.append(_unit(u, rules=list(label.rules)))
+        total.update(n)
+        by_language[d.language].update(n)
+        items.append(
+            {
+                "id": d.id,
+                "language": d.language,
+                "reviewed": d.reviewed,
+                "units": len(d.units),
+                **{k: n[k] for k in ("risky", "caught", "safe", "false_flags", "maybe")},
+                "missed": missed,
+                "false_flagged": false_flags,
+            }
+        )
+    return {
+        "items": items,
+        "summary": {
+            "drafts": len(drafts),
+            "drafts_reviewed": sum(d.reviewed for d in drafts),
+            **_rates(total),
+            "maybe": total["maybe"],
+            "maybe_flagged": total["maybe_flagged"],
+            "right_rule": _share(total["right_rule"], total["caught"]),
+            "drafts_with_a_miss": sum(bool(i["missed"]) for i in items),
+            "by_rule": {
+                r: {"risky": c["risky"], "caught": c["caught"], "missed": c["risky"] - c["caught"]}
+                for r, c in sorted(by_rule.items())
+            },
+            "by_language": {lang: _rates(c) for lang, c in sorted(by_language.items())},
+        },
+    }
+
+
+def _rates(n: Counter[str]) -> dict:
+    return {
+        "risky": n["risky"],
+        "caught": n["caught"],
+        "missed": n["risky"] - n["caught"],
+        "recall": _share(n["caught"], n["risky"]),
+        "safe": n["safe"],
+        "false_flags": n["false_flags"],
+        "false_flag_rate": _share(n["false_flags"], n["safe"]),
+        "precision": _share(n["caught"], n["caught"] + n["false_flags"]),
+    }
+
+
+def _unit(u: Unit, *, rules: list[str], got: Sequence[Flag] = ()) -> dict:
+    out: dict[str, Any] = {"unit": u.n, "rules": rules, "text": u.text}
+    if got:
+        out["reasons"] = [f"{f.rule}: {f.reason}" for f in got]
+    return out
+
+
+def _share(a: float, b: float) -> float | None:
+    return round(a / b, 3) if b else None
+
+
+# Eval runs of the topics
+
+
+@dataclass(frozen=True, slots=True)
+class Queued:
+    item: str
+    post_id: int | None
+    note: str  # queued, already queued, or why not
+
+
+async def queue(
+    conn: psycopg.AsyncConnection,
+    name: str,
+    topics: TopicSet,
+    settings: Settings,
+    *,
+    only: Sequence[str] = (),
+    base: str | None = None,
+    path: Path = TOPICS,
+) -> list[Queued]:
+    """Makes eval run NAME (or adds to it) and queues a post per topic (ONLY: these topics).
+    Topics the run has already are left alone, so a run can be filled in a few topics at a
+    time. BASE: each post starts at the outline with the brief BASE's post for the topic made."""
+    if unknown := set(only) - {t.id for t in topics.topics}:
+        raise ValueError(f"no topic {', '.join(sorted(unknown))} in {path}")
+    sha = sha256(path)
+    out = []
+    async with conn.transaction():
+        run_id, base_id = await _run(conn, name, topics.brand, sha, settings, base)
+        cur = await conn.execute(
+            "SELECT eval_item, post_id FROM posts WHERE eval_run = %s", (run_id,)
+        )
+        have = dict(await cur.fetchall())
+        for t in topics.topics:
+            if only and t.id not in only:
+                continue
+            if t.id in have:
+                out.append(Queued(t.id, have[t.id], "already queued"))
+                continue
+            brief_row = None
+            if base_id is not None:
+                cur = await conn.execute(
+                    "SELECT r.started_at, r.finished_at, r.output FROM posts p"
+                    " JOIN stage_runs r ON r.post_id = p.post_id AND r.stage = 'research'"
+                    " WHERE p.eval_run = %s AND p.eval_item = %s AND r.finished_at IS NOT NULL",
+                    (base_id, t.id),
+                )
+                if (brief_row := await cur.fetchone()) is None:
+                    out.append(Queued(t.id, None, f"{base} has no finished brief for it"))
+                    continue
+            post_id = await jobs.create(
+                conn,
+                brand=topics.brand,
+                topic=t.topic,
+                language=t.language,
+                target_words=t.words,
+                audience=t.audience,
+                eval_run=run_id,
+                eval_item=t.id,
+            )
+            if brief_row is not None:
+                started, finished, output = brief_row
+                await conn.execute(
+                    "INSERT INTO stage_runs (post_id, stage, started_at, finished_at, output)"
+                    " VALUES (%s, 'research', %s, %s, %s)",
+                    (post_id, started, finished, Jsonb(output)),
+                )
+                await conn.execute(
+                    "UPDATE posts SET stage = 'outline' WHERE post_id = %s", (post_id,)
+                )
+            out.append(Queued(t.id, post_id, "queued"))
+    return out
+
+
+async def _run(
+    conn: psycopg.AsyncConnection,
+    name: str,
+    slug: str,
+    sha: str,
+    settings: Settings,
+    base: str | None,
+) -> tuple[int, int | None]:
+    """Run NAME's id and its base run's, made if it's new. An existing run must have been made
+    from the same test set and base."""
+    cur = await conn.execute(
+        "SELECT r.run_id, r.testset_sha256, b.name FROM eval_runs r"
+        " LEFT JOIN eval_runs b ON b.run_id = r.base_run WHERE r.name = %s FOR UPDATE OF r",
+        (name,),
+    )
+    if (row := await cur.fetchone()) is not None:
+        run_id, made_sha, made_base = row
+        if made_sha != sha:
+            raise ValueError(f"evals/topics.yaml changed since run {name} was made: use a new name")
+        if base is not None and base != made_base:
+            raise ValueError(f"run {name} starts from {made_base or 'research'}, not {base}")
+        base_id = None
+        if made_base is not None:
+            cur = await conn.execute("SELECT run_id FROM eval_runs WHERE name = %s", (made_base,))
+            (base_id,) = await cur.fetchone()  # type: ignore[misc]
+        return run_id, base_id
+    cur = await conn.execute("SELECT brand_id FROM brands WHERE slug = %s", (slug,))
+    if (found := await cur.fetchone()) is None:
+        raise ValueError(f"no brand {slug!r}: set it up with `blogwriter brand setup`")
+    base_id = None
+    if base is not None:
+        cur = await conn.execute("SELECT run_id FROM eval_runs WHERE name = %s", (base,))
+        if (b := await cur.fetchone()) is None:
+            raise ValueError(f"no eval run {base!r}")
+        base_id = b[0]
+    made = {
+        "models": {role: settings.model_for(role) for role in ROLES},
+        "search_provider": settings.search_provider,
+    }
+    cur = await conn.execute(
+        "INSERT INTO eval_runs (name, base_run, brand_id, testset_sha256, settings)"
+        " VALUES (%s, %s, %s, %s, %s) RETURNING run_id",
+        (name, base_id, found[0], sha, Jsonb(made)),
+    )
+    (run_id,) = await cur.fetchone()  # type: ignore[misc]
+    return run_id, base_id
+
+
+# Scoring the topics: each stage that's built has a scorer.
+
+# The brief (F2), as code can check it. The spec's own numbers where it gives them: 5-10 related
+# keywords, the top 5 articles, 8-15 sources; the rest are this project's bar.
+BRIEF_CHECKS = {
+    "keywords": "5-10 related keywords",
+    "questions": "at least 4 reader questions (the outline's FAQ takes 4-6)",
+    "top_articles": "at least 3 of the top 5 articles read",
+    "sources": "8-15 sources",
+    "trusted": "at least half the sources tier 1",
+    "quotes": "facts, and every quote is its page's text",
+    "answered": "at least half the questions answered by a fact",
+    "angle": "an angle",
+}
+
+
+def score_brief(b: briefs.Brief, problems: Sequence[str]) -> dict:
+    sources = len(b.sources)
+    tier1 = sum(s.tier == 1 for s in b.sources)
+    answered = sum(bool(q.facts) for q in b.questions)
+    read = sum(c.status == "read" for c in b.competitors)
+    checks = {
+        "keywords": 5 <= len(b.keywords) <= 10,
+        "questions": len(b.questions) >= 4,
+        "top_articles": read >= 3,
+        "sources": 8 <= sources <= 15,
+        "trusted": sources > 0 and 2 * tier1 >= sources,
+        "quotes": bool(b.facts) and not problems,
+        "answered": bool(b.questions) and 2 * answered >= len(b.questions),
+        "angle": bool(b.angle.strip()),
+    }
+    return {
+        "keywords": len(b.keywords),
+        "keywords_from_search_box": sum(k.origin == "autocomplete" for k in b.keywords),
+        "questions": len(b.questions),
+        "questions_risky": sum(q.risky for q in b.questions),
+        "questions_answered": answered,
+        "top_articles_read": read,
+        "sources": sources,
+        "sources_tier1": tier1,
+        "facts": len(b.facts),
+        "quote_problems": list(problems),
+        "checks": checks,
+        "passed": sum(checks.values()),
+        "sources_urls": [s.url for s in b.sources],
+    }
+
+
+async def score_topics(conn: psycopg.AsyncConnection, name: str, topics: TopicSet) -> dict:
+    """Run NAME scored: each post's stage outputs against their rules, its time, calls and
+    tokens, and the run's summary. Posts that haven't finished a stage are counted, not
+    scored. TOPICS: the set, for each topic's tags."""
+    cur = await conn.execute(
+        "SELECT r.run_id, r.testset_sha256, r.settings, r.created_at, b.name, r.base_run, s.slug"
+        " FROM eval_runs r LEFT JOIN eval_runs b ON b.run_id = r.base_run"
+        " JOIN brands s ON s.brand_id = r.brand_id WHERE r.name = %s",
+        (name,),
+    )
+    if (row := await cur.fetchone()) is None:
+        raise ValueError(f"no eval run {name!r}")
+    run_id, sha, settings, created, base, base_id, slug = row
+    tags = {t.id: t.tags for t in topics.topics}
+    cur = await conn.execute(
+        "SELECT p.post_id, p.eval_item, p.language, p.stage, p.state, p.error,"
+        " p.profile_version, (SELECT b.post_id FROM posts b WHERE b.eval_run = %s"
+        "   AND b.eval_item = p.eval_item) AS base_post"
+        " FROM posts p WHERE p.eval_run = %s ORDER BY p.post_id",
+        (base_id, run_id),
+    )
+    posts = await cur.fetchall()
+    items = []
+    for post_id, item, language, stage, state, error, profile, base_post in posts:
+        research_post = base_post if base_post is not None else post_id
+        items.append(
+            {
+                "id": item,
+                "language": language,
+                "tags": tags.get(item, []),
+                "post_id": post_id,
+                "profile_version": profile,
+                "stage": stage,
+                "state": state,
+                "error": error,
+                "research": await _research(conn, post_id, research_post),
+            }
+        )
+    all_posts = [p[0] for p in posts] + [p[7] for p in posts if p[7] is not None]
+    versions, models = await _versions(conn, all_posts)
+    return {
+        "name": name,
+        "set": "topics",
+        "made": datetime.now(UTC).isoformat(timespec="seconds"),
+        "run_created": created.isoformat(timespec="seconds"),
+        "base": base,
+        "brand": slug,
+        "testset_sha256": sha,
+        "settings": settings,
+        "models": models,
+        "versions": versions,
+        "items": items,
+        "summary": _summary(items),
+    }
+
+
+async def _research(conn: psycopg.AsyncConnection, post_id: int, research_post: int) -> dict | None:
+    """The brief's scores, and the research stage's time and calls (on the base run's post when
+    the brief came from there)."""
+    cur = await conn.execute(
+        "SELECT output, started_at, finished_at FROM stage_runs"
+        " WHERE post_id = %s AND stage = 'research' AND finished_at IS NOT NULL",
+        (post_id,),
+    )
+    if (row := await cur.fetchone()) is None:
+        return None
+    output, started, finished = row
+    made = briefs.Brief.model_validate(output)
+    scores = score_brief(made, await briefs.check(conn, made))
+    cur = await conn.execute(
+        "SELECT count(*), count(error), coalesce(sum(ms), 0), coalesce(sum(input_tokens), 0),"
+        " coalesce(sum(output_tokens), 0), count(*) FILTER (WHERE cache = 'hit')"
+        " FROM model_calls WHERE post_id = %s AND stage = 'research'",
+        (research_post,),
+    )
+    calls, failed, ms, tokens_in, tokens_out, hits = await cur.fetchone()  # type: ignore[misc]
+    return scores | {
+        "minutes": round((finished - started).total_seconds() / 60, 1),
+        "model_minutes": round(ms / 60_000, 1),
+        "calls": calls,
+        "failed_calls": failed,
+        "cache_hits": hits,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "from_base": research_post != post_id,
+    }
+
+
+async def _versions(
+    conn: psycopg.AsyncConnection, post_ids: list[int]
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The prompt versions the run's calls were made with, and the models that answered each
+    agent."""
+    cur = await conn.execute(
+        "SELECT prompt, array_agg(DISTINCT prompt_version ORDER BY prompt_version)"
+        " FROM model_calls WHERE post_id = ANY(%s) GROUP BY prompt ORDER BY prompt",
+        (post_ids,),
+    )
+    versions = dict(await cur.fetchall())
+    cur = await conn.execute(
+        "SELECT role, array_agg(DISTINCT model ORDER BY model) FROM model_calls"
+        " WHERE post_id = ANY(%s) AND model IS NOT NULL GROUP BY role ORDER BY role",
+        (post_ids,),
+    )
+    return versions, dict(await cur.fetchall())
+
+
+def _summary(items: list[dict]) -> dict:
+    states = Counter(i["state"] for i in items)
+    out: dict[str, Any] = {"items": len(items), "states": dict(sorted(states.items()))}
+    scored = [i for i in items if i["research"] is not None]
+    out["research"] = _research_summary([i["research"] for i in scored])
+    out["research"]["by_language"] = {
+        lang: _research_summary([i["research"] for i in scored if i["language"] == lang])
+        for lang in ("en", "hinglish")
+    }
+    return out
+
+
+def _research_summary(rs: list[dict]) -> dict:
+    if not rs:
+        return {"briefs": 0}
+
+    def mean(key: str) -> float:
+        return round(statistics.fmean(r[key] for r in rs), 2)
+
+    def median(key: str) -> float:
+        return round(statistics.median(r[key] for r in rs), 1)
+
+    return {
+        "briefs": len(rs),
+        # The F2 checklist: the share of its checks a brief passes, on average.
+        "checklist": round(statistics.fmean(r["passed"] / len(BRIEF_CHECKS) for r in rs), 3),
+        "checks": {c: _share(sum(r["checks"][c] for r in rs), len(rs)) for c in BRIEF_CHECKS},
+        "sources": mean("sources"),
+        "tier1_share": _share(sum(r["sources_tier1"] for r in rs), sum(r["sources"] for r in rs)),
+        "facts": mean("facts"),
+        "questions_answered_share": _share(
+            sum(r["questions_answered"] for r in rs), sum(r["questions"] for r in rs)
+        ),
+        "quote_problems": sum(len(r["quote_problems"]) for r in rs),
+        "minutes_median": median("minutes"),
+        "model_minutes_median": median("model_minutes"),
+        "calls": sum(r["calls"] for r in rs),
+        "failed_calls": sum(r["failed_calls"] for r in rs),
+        "cache_hits": sum(r["cache_hits"] for r in rs),
+        "tokens_in": sum(r["tokens_in"] for r in rs),
+        "tokens_out": sum(r["tokens_out"] for r in rs),
+    }
+
+
+async def runs(conn: psycopg.AsyncConnection) -> list[tuple[str, str | None, dict[str, int]]]:
+    """Each eval run: its name, its base run's, and how many of its posts are in each state."""
+    cur = await conn.execute(
+        "SELECT r.name, b.name, p.state, count(p.post_id) FROM eval_runs r"
+        " LEFT JOIN eval_runs b ON b.run_id = r.base_run"
+        " LEFT JOIN posts p ON p.eval_run = r.run_id"
+        " GROUP BY r.run_id, r.name, b.name, p.state ORDER BY r.run_id, p.state"
+    )
+    found: dict[str, tuple[str | None, dict[str, int]]] = {}
+    for name, base, state, n in await cur.fetchall():
+        _, states = found.setdefault(name, (base, {}))
+        if state is not None:
+            states[state] = n
+    return [(name, base, states) for name, (base, states) in found.items()]
+
+
+def save(run: dict, folder: Path = RUNS) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{run['name']}.json"
+    path.write_text(json.dumps(run, indent=2, ensure_ascii=False, default=str) + "\n")
+    return path

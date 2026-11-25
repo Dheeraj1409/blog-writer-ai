@@ -33,6 +33,8 @@ def test_each_sentence_is_the_page_text_at_its_offsets() -> None:
         ("Dr. Rao measured it. It was high.", ["Dr. Rao measured it.", "It was high."]),
         ("Grains, e.g. barley, are used. Then.", ["Grains, e.g. barley, are used.", "Then."]),
         ("It has 20.6 g of protein. Fat is low.", ["It has 20.6 g of protein.", "Fat is low."]),
+        ("Protein is 22 g per 100 g. That helps.", ["Protein is 22 g per 100 g.", "That helps."]),
+        ("Add 5g. Then stir.", ["Add 5g.", "Then stir."]),
         ("Rich in vitamin C. It helps.", ["Rich in vitamin C.", "It helps."]),
         ("Shaikh et al. (2021) found it. Yes.", ["Shaikh et al. (2021) found it.", "Yes."]),
         ("Mix it well. then drink.", ["Mix it well. then drink."]),  # not a sentence start

@@ -17,8 +17,9 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Brand setup: profile from sample posts, approved claims, WordPress login stored encrypted | Done, with placeholder brand material (below) |
 | Web tools: search, safe page reading, source tiers, page budget | Done, searching through a local SearXNG until there's a search API key |
 | Research brief: the research agent, facts quoted from the pages it read | Done (below), on llama3.2 until there's a hosted model |
-| Test set and eval harness | Next |
-| Outline, writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
+| Test set and eval harness | Done (below): 20 topics, 20 seeded risky drafts, eval runs, a gate in CI |
+| Outline | Next |
+| Writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -212,22 +213,123 @@ benefits and 5 recipes"):
   "flushes out toxins" and "helps your body burn calories". The claim-checker (Topic 9) has to
   catch that, and the human spot-check stays.
 
-Post 4 (the same topic, with the brand's `names` for sattu) is queued: Google rate-limited
-SearXNG again before its first search. `blogwriter worker --drain` finishes it once the limit
-lifts; a hosted search API (`SEARCH_PROVIDER`) ends the problem.
+Post 4 (the same topic, with the brand's `names` for sattu) finished on 2026-11-25 at its
+second attempt (the first had hit Google's rate limit), in 396 s: 8 searches, 14 pages read, 6
+sources (3 tier 1), 16 facts, all quotes checked. Fewer sources than post 1, because the
+brand's names keep out the besan pages llama3.2's guesses let in. Its tier-1 Rajasthan report
+again supplied "flushes out toxins" and "helps your body burn calories" as facts.
 
 Open: the points and question tags need a better model, or a check (the fact-checker of Topic 8
 could check points against quotes too). Quotes from tables come out as runs of cells (`| Shakkar
 | 100 gram | ...`), and quotes from a Hindi page are in Hindi, which the English fact-checker
 will have to compare across languages. Pages read for one post aren't reused by the next.
 
+## Evals
+
+Two test sets, in `evals/`, and a gate that CI runs over the saved results:
+
+| Set | What it holds | What it measures |
+|---|---|---|
+| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief now (the F2 checklist below); the outline, draft, fact support, claims, scorecard, time and cost as those stages are built |
+| `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
+
+```bash
+uv run blogwriter eval check                       # both sets: every label must be exactly one unit
+uv run blogwriter eval claims claims-rules         # a claim-checker on the risky drafts, saved
+uv run blogwriter eval topics research-v2          # the 20 topics queued as an eval run's posts
+uv run blogwriter eval topics research-v2 --only en-diabetes hi-summer   # or a few at a time
+uv run blogwriter worker --drain                   # the ordinary worker runs them
+uv run blogwriter eval score research-v2           # scored, saved to evals/runs/research-v2.json
+uv run blogwriter eval topics outline-v3 --from research-v2   # later stages on the same briefs
+uv run blogwriter eval gate                        # the saved runs against evals/gate.yaml
+uv run blogwriter eval list
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| How an eval runs the pipeline | Each topic is an ordinary post, tagged with its run, run by the ordinary worker | An eval then measures what production does: leases, retries, steps that resume, the real prompts. A harness that called stage functions directly would skip the parts that broke in Topic 4's real run (timeouts in Ollama's queue, a rate-limited search) |
+| What's different about an eval post | Its outline is approved as it is (recorded as `{"by": "eval run"}`); it stops at the final approval and can't be published; its model calls skip the gateway's cache; `post list` leaves it out unless `--evals` | No one approves 20 outlines after every prompt change, and an eval must never reach WordPress. A cached reply would make time and cost wrong, and the gateway's semantic cache could serve another prompt's reply |
+| Later stages | `--from RUN`: a run's posts start at the outline with another run's briefs (the brief is copied; its quotes still point at that run's saved pages) | The web changes from day to day and rate-limits us, and a brief costs ~17 minutes of CPU. A change to the outline or the writer should be measured on the same research, so the only thing that changed is the thing being tested |
+| Labels on the topics | None: what a stage makes is scored against the spec's rules for it | The spec's measures on these topics need no reference answer: share of sentences supported, the SEO checklist, voice, claims, cost, time. A reference post per topic would take days to write and would grade one right answer among many. Labels go where a reference is the only way to know: the risky drafts. A person still spot-checks 5 posts' facts, as the spec says |
+| The F2 checklist | 8 checks a brief passes or fails: 5-10 related keywords, at least 4 questions, at least 3 of the top 5 articles read, 8-15 sources, at least half of them tier 1, facts with every quote checked, at least half the questions answered by a fact, an angle | The spec's numbers where it gives them (keywords, top 5, 8-15 sources); the rest are this project's bar, set before seeing results. A share of checks passed reads like the spec's SEO checklist (target 90%) |
+| Units | A draft is cut into headings, list items and sentences (`claims.units`); a checker answers with unit numbers; each label must wrap exactly one unit, and `eval check` (in CI) holds them to it | The research agent's design again: the model points, code knows the text. Scores are counted per unit, never by fuzzy-matching a model's quote of a sentence |
+| False flags | Counted: safe sentences that look risky are seeded on purpose (the approved claims in their own words, "prevent the filling from spilling", "if you have diabetes, ask your doctor") | A checker that flags every sentence misses nothing. The spec's "0 missed" means something only next to how much it flags |
+| Sentences reviewers could disagree on | Labelled `maybe`, reported, never scored: a study about the food and a disease reported with its source, "cooling", "keeps you full" | A forced call on them would make the score measure the labeller's opinion. Whether a brand may report a study about a disease is the brand's decision to make (open, below) |
+| Whose claims | Fixed in `risky.yaml` (protein and no-added-sugar approved, "traditional" pending), not read from the brand | The labels stay right when NisargSattva's real claims arrive |
+| The rule layer | Patterns for the claim kinds in the FSSAI regulations, in English and common Hinglish (`claims.py`), written before the drafts and not tuned on them | A cheap, exact first layer, and an honest baseline for the model checker (Topic 9) to beat. Rules tuned on the set would score well here and nowhere else |
+| Where results live | Each run as JSON in `evals/runs/`, committed with the change it measured; `blogwriter eval gate` (in CI) holds them to `evals/gate.yaml`, and fails a missing run, a past-the-bound metric, or a stale run: made from another version of its test set, or with prompt versions the code no longer has. `tests/test_versions.py` pins each prompt's hash, so a changed prompt must bump its version | Project 2's setup. Evals need the models (hours on this CPU), CI doesn't have them, so CI checks the saved evidence instead of producing it |
+| Significance | None: no paired test across runs | With 20 topics one topic is 5 points, and a sign test can't separate a topic's noise from a change. Each run keeps every item's result, so two runs can be compared topic by topic |
+
+**The rule layer on the risky drafts** (2026-11-25, `evals/runs/claims-rules.json`):
+
+| | Seeded claims | Caught | Missed |
+|---|---|---|---|
+| disease (prevents, treats, controls) | 10 | 4 | 6 |
+| health (immunity, digestion, weight, ...) | 11 | 5 | 6 |
+| misleading (excess, disparaging, miracles) | 7 | 4 | 3 |
+| nutrition (stronger than approved) | 6 | 4 | 2 |
+| absolute (100%, chemical-free, safe for all) | 5 | 5 | 0 |
+| conditional (pure, traditional about the product) | 4 | 4 | 0 |
+| advice (instead of medicine, skip the doctor) | 3 | 2 | 1 |
+| disease-risk | 2 | 2 | 0 |
+| **all** | **48** | **30** | **18** |
+
+3 false flags in 194 safe units (precision 0.91); English 16 of 26 caught, Hinglish 14 of 22. The
+rules catch claims in fixed words ("100%", "cures", "boosts", "khazana", "jitna chahe") and miss
+the same claims in other words: "keeps your blood sugar steady", "loo kabhi nahi lagegi",
+"melt stubborn belly fat", a grandfather's "kept his stomach ulcers away". Disease claims, the
+ones that matter most, are the worst: 4 of 10. Two of the three false flags are "sabse zyada"
+("most often", in Hinglish), which a nutrition rule reads as "the most protein". That's the case
+for a model checker on top (Topic 9), with the rules kept as its first layer: a sentence that
+either layer flags goes back to the writer. The gate's bounds on this run are a ratchet for the
+rules: a change to them can't catch less or flag more.
+
+**A first eval run on the live pipeline** (2026-11-25, `research-llama32-smoke`, two topics:
+`en-diabetes` and `hi-summer`, the first Hinglish research): queued, claimed and run by the
+ordinary worker, each got its plan, search-box suggestions and 4 of its 7 searches saved. Then
+Google rate-limited SearXNG ("too many requests") on the site-restricted evidence searches, twice,
+and both posts wait at attempt 2 of 3. `blogwriter worker --drain` finishes them from their saved
+steps once the limit lifts; `blogwriter eval score research-llama32-smoke` then saves the run. It
+isn't saved yet: a run with no briefs measures nothing. What it did show:
+
+- The cache decision holds on real calls: post 4's plan (a real post) was an `exact_hit` served in
+  0.1 s, the eval posts' plans were `bypass` at 21-25 s. With the cache on, a rerun would report
+  the model 200 times faster than it is.
+- The Hinglish plan keeps the main keyword in Hinglish ("garmi mein sattu") and its questions
+  ("Sattu ke fayde kya hain?"), and searches for evidence in English ("nutrient content of
+  sattu"), where the institutes publish.
+- The F2 checklist on post 4's brief (a real post, so not in a run): 6 of 8. It fails "8-15
+  sources" (6) and "half the questions answered" (3 of 10).
+
+The label check found a bug on its first run: the sentence splitter read "per 100 g." as an
+abbreviation (like "e.g.") and joined two sentences. A unit after a number now ends a sentence
+(`passages.py`), so new research runs number some page sentences differently.
+
+Open:
+- **The labels are Claude's regulatory judgement, not a person's**: 0 of 20 drafts are
+  `reviewed: true`. Someone who will defend them should read them; a label that changes is a
+  fresh run.
+- **May a NisargSattva post report what a study found about sattu and a disease**, with the
+  citation ("a 2019 study found a smaller rise in blood sugar")? The research brief keeps such
+  questions (marked risky) on the understanding that the post answers only with what a source
+  says. A strict reading of FSSAI reg. 10(1) (a food brand's own blog is advertising) says no.
+  Those sentences are `maybe` until the brand decides; the decision sets what the writer may do.
+- **No full topics run yet**: research on 20 topics takes about 6 hours on this laptop's CPU, and
+  Google rate-limits the local SearXNG after a few posts. It needs a hosted model and a search API
+  key; the gate gets the topic checks with that run.
+- Still to come, each with its stage: fact support and the 5-post spot-check (Topic 8), the
+  model claim-checker against the 0-missed target (Topic 9), voice match against the user's 20
+  ratings (Topic 11), edit effort (Topic 13), cost per post (once the gateway returns cost) and
+  time (Topic 14).
+
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption |
+| `evals/` | The test sets (`topics.yaml`, `risky.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
