@@ -18,5 +18,15 @@ services:
       timeout: 3s
       retries: 10
 
+  # Web search for the research agent while there's no search API key (SEARCH_PROVIDER).
+  searxng:
+    image: searxng/searxng:2026.11.23-a7163d091
+    environment:
+      SEARXNG_SECRET: dev-only-not-a-secret  # signs SearXNG's own cookies; local only
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+
 volumes:
   postgres_data:

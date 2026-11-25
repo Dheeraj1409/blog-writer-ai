@@ -7,6 +7,8 @@ blogwriter brand show   a brand's profile: voice, measures, claims, defaults, im
 blogwriter brand wordpress  store a brand's WordPress login (the password encrypted)
 blogwriter brand list   list the brands
 blogwriter secret-key   make a key for SECRET_KEYS, which encrypts secrets at rest
+blogwriter web search   search the web as the research agent does: what it sees, with tiers
+blogwriter web read     read a page as the research agent does: the text kept, tier, flags
 blogwriter post new     queue a post: a topic, a language, a length
 blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
@@ -26,10 +28,11 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
+import httpx2 as httpx
 import openai
 import psycopg
 
-from blogwriter import brand, crypto, db, gateway, jobs, pipeline, worker
+from blogwriter import brand, crypto, db, gateway, jobs, pipeline, search, web, worker
 from blogwriter.config import ROLES, Settings, get_settings
 from blogwriter.crypto import Keys
 
@@ -62,6 +65,15 @@ def main() -> None:
     key = commands.add_parser("secret-key", help="make a key for SECRET_KEYS")
     key.add_argument("--id", default=f"k{date.today():%Y%m%d}", help="default: k<today>")
 
+    webs = commands.add_parser("web", help="try the research agent's web tools")
+    actions = webs.add_subparsers(dest="action", required=True)
+    find = actions.add_parser("search", help="what the research agent sees for a query")
+    find.add_argument("query")
+    find.add_argument("--all", action="store_true", help="every result, in the provider's order")
+    read = actions.add_parser("read", help="what the research agent keeps from a page")
+    read.add_argument("url")
+    read.add_argument("--chars", type=int, default=1200, help="text to print (default 1200)")
+
     posts = commands.add_parser("post", help="queue, list or show posts")
     actions = posts.add_subparsers(dest="action", required=True)
     new = actions.add_parser("new", help="queue a post")
@@ -93,6 +105,7 @@ def main() -> None:
         "check": _check,
         "brand": _brand,
         "secret-key": _secret_key,
+        "web": _web,
         "post": _post,
         "approve": _approve,
         "retry": _retry,
@@ -120,7 +133,7 @@ async def _check(settings: Settings, args: argparse.Namespace) -> int:
     answered: dict[str, str | None] = {}  # model asked for -> the model that answered
     for requested in dict.fromkeys(settings.model_for(role) for role in ROLES):
         answered[requested] = await _check_chat(client, requested)
-    ok = ok and all(answered.values())
+    ok = await _check_search(settings) and ok and all(answered.values())
     for role in ROLES:
         requested = settings.model_for(role)
         print(f"     {role:<9} {requested} -> {answered[requested] or 'failed'}")
@@ -166,6 +179,18 @@ async def _check_chat(client: openai.AsyncOpenAI, model: str) -> str | None:
     seconds = time.perf_counter() - start
     _report(f"chat {model}", True, f"-> {reply.model}, {seconds:.2f} s: {text!r}")
     return reply.model
+
+
+async def _check_search(settings: Settings) -> bool:
+    name = f"search {settings.search_provider}"
+    start = time.perf_counter()
+    try:
+        async with search.make_client() as client:
+            hits = await search.search(client, settings, "sattu nutrition")
+    except (httpx.HTTPError, search.SearchFailed, ValueError) as e:
+        return _report(name, False, str(e) or type(e).__name__)
+    seconds = time.perf_counter() - start
+    return _report(name, bool(hits), f"{len(hits)} results in {seconds:.1f} s")
 
 
 def _report(name: str, ok: bool, detail: str) -> bool:
@@ -251,6 +276,38 @@ async def _secret_key(settings: Settings, args: argparse.Namespace) -> int:
     print(f"SECRET_KEYS={crypto.new_key(args.id)}")
     print("# put it in .env; to rotate, put a new key first and keep the old one after a comma")
     return 0
+
+
+async def _web(settings: Settings, args: argparse.Namespace) -> int:
+    if args.action == "search":
+        async with search.make_client() as client:
+            hits = await search.search(client, settings, args.query)
+        shown = hits if args.all else search.ranked(hits, settings.search_results)
+        for h in shown:
+            tier = "-" if h.tier is None else h.tier
+            print(f"{h.rank:>3}  tier {tier}  {h.source:<10} {h.url}")
+            print(f"     {h.title[:90]}")
+        if not args.all:
+            print(
+                f"\n{len(shown)} of {len(hits)} results: sources only, by tier (--all: every one)"
+            )
+        return 0
+    async with web.Reader(settings) as reader:
+        page = await reader.read(args.url)
+    print(f"{page.status}: {page.reason}" if page.reason else page.status)
+    print(f"url:       {page.final_url or page.url}")
+    print(f"source:    {page.source}, tier {'-' if page.tier is None else page.tier}")
+    if page.status == "read":
+        pdf = f", {len(page.page_starts)} pages" if page.page_starts else ""
+        print(f"format:    {page.format}{pdf}, {page.bytes:,} bytes, {page.words:,} words")
+        print(f"title:     {page.title}")
+        print(f"site:      {page.site}; published {page.published or 'unknown'}")
+    print(f"took:      {page.ms / 1000:.1f} s")
+    for flag in page.flags:
+        print(f"flag       {flag}")
+    if page.text:
+        print(f"\n{page.text[: args.chars]}")
+    return 0 if page.status == "read" else 1
 
 
 async def _post(settings: Settings, args: argparse.Namespace) -> int:

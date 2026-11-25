@@ -1,0 +1,28 @@
+# SearXNG for local development: one user, bound to 127.0.0.1 (docker-compose.yml). It asks
+# public search engines and merges their results; blogwriter reads its JSON API.
+use_default_settings:
+  engines:
+    # Web search only. Wikipedia, Wikidata and OpenStreetMap want a contact address for their
+    # APIs; the encyclopedia isn't a source a post should cite anyway.
+    remove:
+      - wikipedia
+      - wikidata
+      - openstreetmap
+      - ahmia
+      - torch
+
+general:
+  instance_name: blogwriter-search
+
+server:
+  # Set from SEARXNG_SECRET in docker-compose.yml.
+  secret_key: "set-from-the-environment"
+  # The limiter and the image proxy are for public instances.
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json  # what blogwriter reads

@@ -38,6 +38,20 @@ class Settings(BaseSettings):
     # `blogwriter secret-key` makes one. Unset: no WordPress login can be stored.
     secret_keys: SecretStr | None = None
 
+    # Web research (search.py, web.py, tools.py). searxng: the SearXNG in docker-compose.yml,
+    # no key needed. brave or tavily: a hosted API, its key in SEARCH_API_KEY.
+    search_provider: Literal["searxng", "brave", "tavily"] = "searxng"
+    searxng_url: str = "http://127.0.0.1:8888"
+    search_api_key: SecretStr | None = None
+    search_results: int = 10  # of a search's results, the most trusted this many reach the agent
+    max_searches: int = 8  # per post
+    max_pages: int = 25  # pages opened per post; the brief keeps 8-15 of them
+    page_timeout_s: float = 30.0  # for a whole page, however slowly it arrives
+    max_page_mb: float = 30.0  # ICMR-NIN's Dietary Guidelines for Indians (2024) PDF is 24 MB
+    max_pdf_pages: int = 150  # those guidelines are 148 pages, ~20 s to extract on this CPU
+    max_page_chars: int = 300_000  # of text kept per page (~75k tokens)
+    min_page_words: int = 100  # fewer: a page built by JavaScript, a paywall, a list of links
+
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead
     max_attempts: int = 3  # per stage, crashes included; then the post fails

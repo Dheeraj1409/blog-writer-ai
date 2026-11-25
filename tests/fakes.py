@@ -100,3 +100,64 @@ def fake_gateway(
         max_retries=0,
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
+
+
+PARAGRAPHS = [
+    "Sattu is flour made from roasted gram, ground after the grains are dry roasted in sand."
+    " Families in Bihar and eastern Uttar Pradesh have made it for generations.",
+    "Stirred into cold water with a pinch of salt, roasted cumin and lemon, it becomes a"
+    " filling drink for hot afternoons. Some people add jaggery instead of salt.",
+    "It keeps for months in a dry jar, which is why travellers and farm workers carried it."
+    " Cooks also knead it with spices and onion to stuff parathas and litti.",
+]
+
+
+def article(*paragraphs: str, head: str = "", hidden: str = "") -> bytes:
+    """An HTML page with a menu, an article and a footer, as a site serves one."""
+    body = "".join(f"<p>{p}</p>" for p in paragraphs or PARAGRAPHS)
+    return (
+        "<!doctype html><html><head><title>Sattu: a summer staple</title>"
+        '<meta property="article:published_time" content="2024-05-01">'
+        f"{head}</head><body><nav><a href='/'>Home</a><a href='/shop'>Shop</a></nav>"
+        f"<article><h1>Sattu: a summer staple</h1>{body}{hidden}</article>"
+        "<footer>Copyright Example Foods</footer></body></html>"
+    ).encode()
+
+
+def pdf(*pages: str) -> bytes:
+    """A minimal PDF with one line of text on each page."""
+    first = 4  # objects 1-3: catalog, pages, font; then a page and its content for each page
+    kids = " ".join(f"{first + 2 * i} 0 R" for i in range(len(pages)))
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, text in enumerate(pages):
+        stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET"
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
+            f" /Resources << /Font << /F1 3 0 R >> >> /Contents {first + 2 * i + 1} 0 R >>"
+        )
+        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for n, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n{obj}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010} 00000 n \n" for o in offsets).encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
+    return out
+
+
+def searxng(urls: list[str]) -> dict:
+    """SearXNG's JSON for a search that found URLS, in that order."""
+    results = [
+        {"url": u, "title": f"Result {i}", "content": f"About <b>sattu</b> {i}", "engines": ["x"]}
+        for i, u in enumerate(urls, 1)
+    ]
+    return {"query": "q", "results": results, "unresponsive_engines": []}

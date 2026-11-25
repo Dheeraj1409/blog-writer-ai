@@ -15,8 +15,9 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 |---|---|
 | Foundation: stack, storage, gateway wiring, the job and its stages, resume after a crash | Done |
 | Brand setup: profile from sample posts, approved claims, WordPress login stored encrypted | Done, with placeholder brand material (below) |
-| Web tools: search, safe page reading, source tiers, page budget | Next |
-| Research brief, test set, outline, writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
+| Web tools: search, safe page reading, source tiers, page budget | Done, searching through a local SearXNG until there's a search API key |
+| Research brief: the research agent, facts quoted from the pages it read | Next |
+| Test set, outline, writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -96,19 +97,58 @@ reviewed: it took 56 s, and it shows why a person reviews it. Its dos are recipe
 from the samples ("mix sattu with finely chopped onion...") and its don'ts are cooking advice
 ("use a blender"): a 3B model mixes up what the brand says with how it says it.
 
+## Web tools
+
+The research agent (Topic 4) gets two tools, `search` and `read`, in `tools.py`. `search.py`
+asks the search provider; `web.py` opens pages and keeps their main text; `sources.py` decides
+how far a site is trusted. To try them without a post:
+
+```bash
+uv run blogwriter web search "sattu protein ICMR"     # what the agent sees, with tiers
+uv run blogwriter web search "sattu protein ICMR" --all
+uv run blogwriter web read https://www.nin.res.in/downloads/DietaryGuidelinesforNINwebsite.pdf
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Search provider | SearXNG in Docker now (no key); Brave or Tavily when there's a key (`SEARCH_PROVIDER`), one function each | SearXNG merges Google's and DuckDuckGo's results for free, so research works today, and its order is close to what ranks on Google, which the brief's "what the top articles cover" needs. It breaks when those engines rate-limit it, so production wants a hosted API. Tavily's own page text isn't used: every source must be one this system opened |
+| Source tiers | By domain (`sources.py`): 1 government, journals, nutrition institutes (ICMR-NIN, `.res.in`, ICAR, ICRISAT); 2 universities, hospital references (Mayo, Cleveland Clinic); 3 everything else; not a source: social media, video, forums, shops | The spec prefers government, research and institute sources. The agent sees results sorted by tier, then by rank; the brief will show each fact's tier. A domain is a heuristic (a `.gov.in` page can be a press release), so the human spot-check stays |
+| Which pages can be read | Only ones a search for this post found | A page can't steer the agent elsewhere (an injected link, an address to leak the prompt to), and every source in a brief is one a search found |
+| Private addresses | Refused when the connection is made: a custom network backend resolves the name, refuses any private, loopback, link-local, CGNAT or multicast address, and connects to the address it checked; on every redirect too | The gateway (127.0.0.1:8080), Postgres and SearXNG run on this machine, and a cloud server has a metadata address. Checking the URL first and connecting later leaves a gap (DNS rebinding); checking at connect time doesn't. Only ports 80/443, no logins in URLs, no proxy from the environment |
+| Limits | 30 s per page however slowly it arrives; 30 MB counted after decompression; 150 PDF pages; 300,000 characters kept; fewer than 100 words is a failure | The best sources here are big PDFs: ICMR-NIN's Dietary Guidelines (2024) is 24 MB and 148 pages, its food composition tables 12 MB and 585 pages. The byte limit counts decompressed bytes, so a small gzip can't blow up |
+| Extraction | trafilatura for HTML (main text, title, site, date), pypdf for PDFs, both off the event loop | trafilatura drops menus, footers and ads. The guidelines PDF takes ~20 s to extract; on the event loop that would stop the worker renewing its lease. Each PDF page's offset is kept, so a citation can link to `#page=N`. pymupdf extracts better, but 2.x brings onnxruntime and numpy (~210 MB) |
+| robots.txt | Obeyed; a missing one allows everything, one that can't be read (5xx) keeps us out (RFC 9309). The user agent says what it is | An honest crawler. Some sites refuse it (NDTV answers 403); we don't pass ourselves off as a browser to get past that |
+| Page text is data | Hidden elements (`hidden`, `aria-hidden`, `display:none`) dropped; NFKC; invisible characters (zero-width, direction overrides, Unicode tag characters) and chat-template tokens (`<\|eot_id\|>`, `[INST]`) removed; phrases aimed at a model flagged, not removed; in prompts, page text sits between `PAGE START`/`PAGE END` lines carrying a mark that is a hash of the text | Each closes a known trick: instructions in text a reader doesn't see, invisible characters a model reads, tokens that end the page and start a new turn. A page can't forge its own mark (it would have to contain its own hash), and the same text always gets the same mark, so the gateway's cache still matches. ZWJ/ZWNJ stay: Devanagari needs them. None of this makes a model immune (a 3B model follows instructions it's told to ignore), so the real defence is what the agent can do: read-only tools, only URLs a search found, budgets, no secrets in its prompt, code checking each quote against the page (Topic 4), and a person approving |
+| Once per post | Each search and page is saved for the post (`searches`, `pages`) and done once; a failed page stays failed | A stage that runs again after a crash fetches nothing new, and the saved text is the evidence the brief quotes and the fact-checker reads |
+| Budgets | `MAX_SEARCHES` 8 and `MAX_PAGES` 25 per post, counting saved rows (pages skipped without a request don't count); past one, `BudgetSpent` | The spec: research stops after a fixed number of pages. Counting rows means a crash doesn't reset the budget; reads under way count too, so reads at once can't overshoot it |
+
+**A trial on the real web** (2026-11-25): three searches through SearXNG (0.8-1.2 s each), the
+8 results the agent would see from each, 24 pages read at once in 29 s. 20 were read, 1 was skipped
+by robots.txt, and 3 failed: an ICMR-NIN page built by JavaScript, NDTV's 403, and a server that
+closed the connection mid-page. Only 3 of the 24 were tier 1 (ICMR's site and both ICMR-NIN
+guidelines PDFs); plain queries find brand blogs and recipe sites. So the research agent will need
+queries aimed at institutes, and the brief has to show tiers.
+
+Open: a source read for one post is downloaded again for the next (the guidelines PDF, 24 MB and
+~25 s, for every sattu post). A shared cache of pages by URL would save that; at 2-4 posts a
+month it can wait. Text past 300,000 characters is cut, so the later pages of the food
+composition tables (585 pages) aren't reached; reading a PDF's relevant pages only is a Topic 4
+question.
+
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search and read for a post, with budgets, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), against a real Postgres in a throwaway database; model calls and the voice draft against a fake gateway; the measures; encryption |
-| `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434) |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), against a real Postgres in a throwaway database; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption |
+| `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
+| `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
 ## Quick start
 
 ```bash
-docker compose up -d        # Postgres
+docker compose up -d        # Postgres and SearXNG
 uv sync
 cp .env.example .env        # then set GATEWAY_API_KEY, below
 uv run blogwriter migrate
@@ -123,8 +163,8 @@ app and key there, and put the key in `.env`:
 .venv/bin/gateway-admin create-key blogwriter --name dev   # prints the key once
 ```
 
-`uv run blogwriter check` then prints an `ok` line for Postgres and for each model, and which
-model each agent gets.
+`uv run blogwriter check` then prints an `ok` line for Postgres, for each model and for search,
+and which model each agent gets.
 
 ```bash
 uv run blogwriter brand setup brands/nisargsattva   # drafts voice.yaml the first time (~1 min)

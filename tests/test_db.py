@@ -9,7 +9,7 @@ pytestmark = pytest.mark.anyio
 
 
 async def test_migrations_apply_once(url: str) -> None:
-    assert await db.migrate(url) == ["0001_init.sql", "0002_brand_profiles.sql"]
+    assert await db.migrate(url) == ["0001_init.sql", "0002_brand_profiles.sql", "0003_web.sql"]
     assert await db.migrate(url) == []
 
 
