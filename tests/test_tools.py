@@ -34,6 +34,9 @@ class Web:
     fetched: list[str] = field(default_factory=list)
 
     def search(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/autocompleter":
+            self.searches.append(f"suggest {request.url.params['q']}")
+            return httpx.Response(200, json=[request.url.params["q"], ["sattu drink"]])
         self.searches.append(request.url.params["q"])
         return httpx.Response(200, json=fakes.searxng(FOUND))
 
@@ -184,3 +187,31 @@ async def test_a_worker_that_lost_its_lease_saves_nothing(
         await tools.search("sattu recipes")
     cur = await conn.execute("SELECT (SELECT count(*) FROM pages), (SELECT count(*) FROM searches)")
     assert await cur.fetchone() == (0, 1)
+
+
+async def test_a_search_limited_to_sites_is_saved_under_its_filter(
+    tools: Tools, fake: Web, conn: psycopg.AsyncConnection
+) -> None:
+    await tools.search("Sattu protein", ("gov.in", "res.in"))
+    await tools.search("sattu protein", ("gov.in", "res.in"))  # the same search
+
+    assert fake.searches == ["sattu protein (site:gov.in OR site:res.in)"]
+    cur = await conn.execute("SELECT query FROM searches")
+    assert await cur.fetchall() == [("sattu protein (site:gov.in OR site:res.in)",)]
+
+
+async def test_results_are_every_hit_in_the_providers_order(tools: Tools) -> None:
+    """What ranks for a query, not-sources included: the brief's top articles."""
+    hits = await tools.results("sattu")
+    assert [h.url for h in hits] == FOUND
+    assert [h.url for h in await tools.results("sattu")] == FOUND  # saved, not searched again
+
+
+async def test_suggestions_are_asked_once_per_post(
+    conn: psycopg.AsyncConnection, post: jobs.Post, fake: Web
+) -> None:
+    first = await _tools(conn, post, fake).suggest("Sattu  Benefits")
+    again = await _tools(conn, post, fake).suggest("sattu benefits")  # the stage ran again
+
+    assert first == again == ["sattu drink"]
+    assert fake.searches == ["suggest sattu benefits"]

@@ -16,8 +16,9 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Foundation: stack, storage, gateway wiring, the job and its stages, resume after a crash | Done |
 | Brand setup: profile from sample posts, approved claims, WordPress login stored encrypted | Done, with placeholder brand material (below) |
 | Web tools: search, safe page reading, source tiers, page budget | Done, searching through a local SearXNG until there's a search API key |
-| Research brief: the research agent, facts quoted from the pages it read | Next |
-| Test set, outline, writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
+| Research brief: the research agent, facts quoted from the pages it read | Done (below), on llama3.2 until there's a hosted model |
+| Test set and eval harness | Next |
+| Outline, writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -70,7 +71,7 @@ A brand is a folder, `brands/<slug>/`:
 
 | File | Who writes it | What it holds |
 |---|---|---|
-| `brand.yaml` | The brand | Products, audience, words to use and avoid, the claims it may make and their proof, default categories, tags and call to action, image style |
+| `brand.yaml` | The brand | Products, audience, words to use and avoid, other names for its foods (research uses them to tell what a page is about), the claims it may make and their proof, default categories, tags and call to action, image style |
 | `samples/*.md` | The brand | 3 to 10 posts in its voice, each with front matter (title, language, placeholder, source) |
 | `voice.yaml` | A model drafts it, a person corrects it | The voice described for the writer and the voice-match judge: summary, tone, how it addresses the reader, sentences, dos and don'ts, signature phrases, Hindi words |
 
@@ -120,7 +121,7 @@ uv run blogwriter web read https://www.nin.res.in/downloads/DietaryGuidelinesfor
 | robots.txt | Obeyed; a missing one allows everything, one that can't be read (5xx) keeps us out (RFC 9309). The user agent says what it is | An honest crawler. Some sites refuse it (NDTV answers 403); we don't pass ourselves off as a browser to get past that |
 | Page text is data | Hidden elements (`hidden`, `aria-hidden`, `display:none`) dropped; NFKC; invisible characters (zero-width, direction overrides, Unicode tag characters) and chat-template tokens (`<\|eot_id\|>`, `[INST]`) removed; phrases aimed at a model flagged, not removed; in prompts, page text sits between `PAGE START`/`PAGE END` lines carrying a mark that is a hash of the text | Each closes a known trick: instructions in text a reader doesn't see, invisible characters a model reads, tokens that end the page and start a new turn. A page can't forge its own mark (it would have to contain its own hash), and the same text always gets the same mark, so the gateway's cache still matches. ZWJ/ZWNJ stay: Devanagari needs them. None of this makes a model immune (a 3B model follows instructions it's told to ignore), so the real defence is what the agent can do: read-only tools, only URLs a search found, budgets, no secrets in its prompt, code checking each quote against the page (Topic 4), and a person approving |
 | Once per post | Each search and page is saved for the post (`searches`, `pages`) and done once; a failed page stays failed | A stage that runs again after a crash fetches nothing new, and the saved text is the evidence the brief quotes and the fact-checker reads |
-| Budgets | `MAX_SEARCHES` 8 and `MAX_PAGES` 25 per post, counting saved rows (pages skipped without a request don't count); past one, `BudgetSpent` | The spec: research stops after a fixed number of pages. Counting rows means a crash doesn't reset the budget; reads under way count too, so reads at once can't overshoot it |
+| Budgets | `MAX_SEARCHES` 10 (8 until Topic 4) and `MAX_PAGES` 25 per post, counting saved rows (pages skipped without a request don't count); past one, `BudgetSpent` | The spec: research stops after a fixed number of pages. Counting rows means a crash doesn't reset the budget; reads under way count too, so reads at once can't overshoot it |
 
 **A trial on the real web** (2026-11-25): three searches through SearXNG (0.8-1.2 s each), the
 8 results the agent would see from each, 24 pages read at once in 29 s. 20 were read, 1 was skipped
@@ -135,13 +136,98 @@ month it can wait. Text past 300,000 characters is cut, so the later pages of th
 composition tables (585 pages) aren't reached; reading a PDF's relevant pages only is a Topic 4
 question.
 
+## Research brief
+
+The research stage (`research.py`) turns a topic into the content brief the spec's F2 asks for:
+the main keyword and 5-10 related ones, the questions readers ask, what the top 5 articles cover
+and miss, 8-15 sources with their key facts, and the angle. Code runs the research and a model
+makes the judgements inside it:
+
+```mermaid
+flowchart TD
+    P["plan (model):<br/>main keyword, subject and its other names,<br/>seed phrases, questions, evidence queries"]
+    P --> SG["search-box suggestions:<br/>keywords and questions readers really type"]
+    SG --> SR["searches: the main keyword (what ranks)<br/>+ each evidence query x 2 site groups"]
+    SR --> RD["read: top 5 articles<br/>+ 12 evidence pages naming the subject first"]
+    RD --> F["facts (model, one call per page):<br/>BM25 picks 3 passages naming the subject;<br/>model gives sentence numbers, code cuts the quotes"]
+    F --> G{"questions<br/>no fact answers?"}
+    G -- "up to 3: one search each,<br/>all trusted sites, 2 new pages" --> F
+    G -- "none left, or one round done" --> C["coverage (model):<br/>what the top articles cover and miss"]
+    C --> A["angle (model)"] --> B["brief: assembled by code,<br/>every quote checked against its page"]
+```
+
+```bash
+uv run blogwriter worker --drain     # researches queued posts; each then waits at outline
+uv run blogwriter post brief 1       # the brief, every quote checked against the saved page
+uv run blogwriter post brief 1 --json
+```
+
+A fact record is `{id, source, page_id, start, end, quote, link, pdf_page, point, question}`:
+the quote is the page text between the offsets, the link opens the page at the quote (a
+`#:~:text=` fragment for a web page, `#page=N` for a PDF), the point is the model's one-line
+label for it, and the question is the reader question it helps answer. Later stages cite fact
+ids; code turns them into links.
+
+| Decision | Choice | Why |
+|---|---|---|
+| An agent loop or a workflow | A fixed sequence of steps in code, with the model deciding inside each (what to search for, which sentences are facts, what the top articles miss, the angle), and one gap-driven round: questions no fact answers get one more search | A model choosing every next tool call works with a strong hosted model and fails with a 3B one: loops, repeated searches, forgotten budgets. Here the order is fixed, each step is saved (a crash resumes), and the cost is known in advance: 4 + one call per page. The gap round is the agent part that earns its place: it looks at what's missing and goes to find it, once |
+| A failed search | The main and evidence searches fail the attempt (it's retried with back-off, saved steps kept); a failed search in the extra round for unanswered questions ends that round with a note | The brief's basis must be complete; the extra round isn't needed for a brief. In the real run Google and DuckDuckGo rate-limited SearXNG mid-stage |
+| Who picks the pages | Code, from search results: the top 5 for the main keyword, then evidence pages whose title, snippet or address names the subject, each search's best in turn, the most trusted first | The model never chooses a URL, so a page can't send the agent anywhere (an injected link, an address to leak to). It's also cheaper: no model call to rank snippets |
+| Exact quotes | The model sees numbered sentences (`s12: ...`) and answers with sentence numbers; code cuts the quote out of the page text by offsets | A 3B model asked to copy a sentence changes words ("about 20 g" for "20.6 g"), and then the quote has to be fuzzy-matched or thrown away. Pointing can't misquote. Picks must start at a sentence the model was shown, run at most 3 sentences in a row, and have at least 6 words (a page's title comes first in its text, and models pick it) |
+| Checking quotes | `brief.verify` checks every quote against the saved page text at its offsets, and each source's text hash; the stage won't finish if one fails, and `post brief` checks again | The spec's grounding claim is only as good as this check. It also catches a brief edited by hand, or a page re-read with different text |
+| Which passages a model sees | BM25 (word overlap weighted by rarity) against the keywords and questions, among passages of 80-120 words that name the subject (or one of its other names) and share two words with the query; the best 3 per page, ~300 words | llama3.2 has 4,096 tokens; the ICMR-NIN guidelines are 148 pages. BM25 needs no model or index and runs in milliseconds. A page with no passage naming the subject gets no model call at all (a job notice from a `gov.in` search). Reference lists at the end of a paper are left out: they name the subject in every line |
+| What counts as about the post | A passage must name the subject or one of its other names. For the brand's own foods the names come from `names` in `brand.yaml`; for anything else, from the model's plan, with a note to check them | llama3.2 listed besan, gram flour and chickpea flour as names for sattu, twice, with a prompt that said "exactly this food, not foods made from the same ingredient". Besan is raw gram flour, a different food, and with those names a soy-products bulletin and a bakery paper became sources. A 3B model's knowledge can't be fixed with prompt wording; the brand knows its foods' names, so, as with claims, it owns them |
+| Questions about diseases | Kept, marked `risky`, with a note for the outline | Real demand is mostly medical: of the 10 suggestions for "is sattu good for", 5 were about kidney patients, diabetes, fatty liver, gut health and weight (fasting was on the "can we eat sattu" list). Readers ask them, so the brief shouldn't hide them; but a food brand may never say a food prevents, treats or cures a disease (FSSAI reg. 10(1)), so the outline either leaves them out or answers only with what a source says. Each opener's suggestions are taken in turn, so the disease questions from one opener don't fill the list |
+| Keywords and questions | From the search box first (SearXNG passes on Google's autocomplete) for the main keyword, the model's seed phrases and openers like "is sattu good for", then the model's ideas, each marked with where it came from | The spec's "what readers search for" needs real searches; we have no keyword-volume API (Ahrefs, Semrush). Autocomplete is what people type, for free. It returned "is sattu good for diabetics" and "sattu khane ke fayde", which a model wouldn't. Suggestions that don't name the subject are dropped ("can diabetics eat satsumas") |
+| Tier-1 sources | Each evidence query is searched twice: limited to India's government and research sites (`gov.in`, `nic.in`, `res.in`) and to international health research (`nih.gov`, `who.int`, `fao.org`) | Topic 3's plain queries found 3 tier-1 pages in 24. The first group returns ICMR-NIN's guidelines, FSSAI and Eat Right India PDFs; the second, PubMed Central papers on sattu. A single `site:nin.res.in` mostly returns job notices |
+| What the top articles cover | Their h2 and h3 headings, read from the HTML outside menus and footers, summed up by the model with the reader questions none of them answers | Headings are each article's own outline. trafilatura's text loses headings whose words sit inside spans, which WordPress themes do (pharmeasy's 27 headings came through as one) |
+| Concurrency | Pages read at once; fact picks one at a time (`RESEARCH_CALLS_AT_ONCE` 1), 4 or more with a hosted model | The first real run sent 4 at once: Ollama on this CPU answers one at a time (40-60 s each), the others waited in its queue past the gateway's 60 s provider timeout, and the stage failed with a 504 |
+| No facts at all | The stage fails for good (`Permanent`), saying no page named the subject | An outline and a draft without sources would only be guesses; a person should change the topic |
+
+**The real run** (2026-11-25, llama3.2 on this laptop's CPU, SearXNG, post 1 "Sattu for summer:
+benefits and 5 recipes"):
+
+- It took three attempts, and the third finished without redoing anything the first two saved.
+  Attempt 1 sent 4 fact picks at once and two timed out in Ollama's queue (504 after 3 tries
+  of 60 s); calls are now one at a time. Attempt 2 failed when Google and DuckDuckGo
+  rate-limited SearXNG (CAPTCHA, "too many requests"); that search was in the extra round, which
+  now ends with a note instead. Attempt 3 finished in 108 s.
+- The brief: 9 searches, 16 pages read, 5 failed (NDTV, NITI Aayog and an embassy answer 403,
+  PubMed 203, one page had no text). 13 sources, 9 of them tier 1 and listed first (PubMed
+  Central papers on sattu, FSSAI's Ayurveda Aahara compendium and a 2020 FSSAI gazette, ICAR-CIAE,
+  a Rajasthan government report), 37 facts, all 37 quotes checked against the saved pages.
+  Keywords and the first six questions came from the search box ("sattu drink for summer", "can
+  we eat sattu in fast", "is sattu good for weight gain").
+- Model time: plan 20 s, fact picks 58 s on average (15 calls, 2,500 output tokens), coverage
+  92 s, angle 15 s: about 17 minutes of model time for one brief on this CPU, against the spec's
+  10 minutes for the whole post. Reading 21 pages took 45 s. A hosted model is the fix, and runs
+  the fact picks 4 at a time.
+- What a 3B model gets wrong, which code can't fix: the points (one-line labels) are often wrong
+  (a gazette headline labelled "sattu is good for weight loss"; "beneficial in" became
+  "treating"), questions are tagged to the wrong facts, and some facts are trivia (where chickpea
+  is grown, a citation sentence). 26 picks were dropped for pointing at sentences it wasn't
+  shown or at headings. The quotes themselves are right, which is the point of the design: the
+  writer and the fact-checker work from quotes, not points.
+- A tier is a domain, not a judgement: a Rajasthan government project report (tier 1) says sattu
+  "flushes out toxins" and "helps your body burn calories". The claim-checker (Topic 9) has to
+  catch that, and the human spot-check stays.
+
+Post 4 (the same topic, with the brand's `names` for sattu) is queued: Google rate-limited
+SearXNG again before its first search. `blogwriter worker --drain` finishes it once the limit
+lifts; a hosted search API (`SEARCH_PROVIDER`) ends the problem.
+
+Open: the points and question tags need a better model, or a check (the fact-checker of Topic 8
+could check points against quotes too). Quotes from tables come out as runs of cells (`| Shakkar
+| 100 gram | ...`), and quotes from a Hindi page are in Hindi, which the English fact-checker
+will have to compare across languages. Pages read for one post aren't reused by the next.
+
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search and read for a post, with budgets, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), against a real Postgres in a throwaway database; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
@@ -174,7 +260,8 @@ uv run blogwriter brand wordpress nisargsattva --url https://example.com --user 
 uv run blogwriter post new --brand nisargsattva --topic "Sattu for summer: benefits and 5 recipes"
 uv run blogwriter post list
 uv run blogwriter post show 1
-uv run blogwriter worker    # runs the stages that are built; none yet, so the post waits at research
+uv run blogwriter worker    # runs the stages that are built: research, so the post then waits at outline
+uv run blogwriter post brief 1
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

@@ -44,8 +44,16 @@ class Settings(BaseSettings):
     searxng_url: str = "http://127.0.0.1:8888"
     search_api_key: SecretStr | None = None
     search_results: int = 10  # of a search's results, the most trusted this many reach the agent
-    max_searches: int = 8  # per post
-    max_pages: int = 25  # pages opened per post; the brief keeps 8-15 of them
+    # Per post. Research uses 1 for what ranks, 6 for evidence (3 queries x 2 site groups) and up
+    # to 3 for questions no fact answered.
+    max_searches: int = 10
+    # Pages opened per post: the top 5 articles, 12 for evidence, up to 6 for unanswered
+    # questions. The brief keeps 8-15 of them.
+    max_pages: int = 25
+    # Fact picks at once. 1 for the local Ollama: it answers one at a time on a CPU (40-60 s
+    # each), so calls sent together queue there past the gateway's 60 s provider timeout. A
+    # hosted model takes 4 or more.
+    research_calls_at_once: int = 1
     page_timeout_s: float = 30.0  # for a whole page, however slowly it arrives
     max_page_mb: float = 30.0  # ICMR-NIN's Dietary Guidelines for Indians (2024) PDF is 24 MB
     max_pdf_pages: int = 150  # those guidelines are 148 pages, ~20 s to extract on this CPU

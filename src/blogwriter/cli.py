@@ -12,6 +12,7 @@ blogwriter web read     read a page as the research agent does: the text kept, t
 blogwriter post new     queue a post: a topic, a language, a length
 blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
+blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter approve      approve the outline, or the final post, that a post waits at
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
@@ -33,6 +34,7 @@ import openai
 import psycopg
 
 from blogwriter import brand, crypto, db, gateway, jobs, pipeline, search, web, worker
+from blogwriter import brief as briefs
 from blogwriter.config import ROLES, Settings, get_settings
 from blogwriter.crypto import Keys
 
@@ -85,6 +87,9 @@ def main() -> None:
     actions.add_parser("list", help="the posts and their status")
     show = actions.add_parser("show", help="one post's stages, steps and model calls")
     show.add_argument("post_id", type=int)
+    shown = actions.add_parser("brief", help="a post's research brief, its quotes checked")
+    shown.add_argument("post_id", type=int)
+    shown.add_argument("--json", action="store_true", help="the brief as JSON")
 
     for name, text in [
         ("approve", "approve the outline, or final post, a post waits at"),
@@ -328,9 +333,80 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
                     f"{post.post_id:>4}  {post.brand:<14} {post.language:<8}"
                     f" {jobs.status(post)[:40]:<40} {post.state:<9} {post.topic[:50]}"
                 )
+        elif args.action == "brief":
+            return await _brief(conn, args.post_id, as_json=args.json)
         else:
             await _show(conn, args.post_id)
     return 0
+
+
+async def _brief(conn: psycopg.AsyncConnection, post_id: int, *, as_json: bool) -> int:
+    cur = await conn.execute(
+        "SELECT output FROM stage_runs WHERE post_id = %s AND stage = 'research'"
+        " AND finished_at IS NOT NULL",
+        (post_id,),
+    )
+    if (row := await cur.fetchone()) is None:
+        raise ValueError(f"post {post_id} has no brief yet: its research hasn't finished")
+    made = briefs.Brief.model_validate(row[0])
+    problems = await briefs.check(conn, made)
+    if as_json:
+        print(made.model_dump_json(indent=2))
+    else:
+        _print_brief(post_id, made)
+    if problems:
+        for problem in problems:
+            print(f"FAIL {problem}", file=sys.stderr)
+        return 1
+    print(f"\nok   all {len(made.facts)} quotes are the saved pages' own text")
+    return 0
+
+
+def _print_brief(post_id: int, b: briefs.Brief) -> None:
+    def tier(t: int | None) -> str:
+        return "-" if t is None else str(t)
+
+    u = b.usage
+    print(f"brief for post {post_id}: {b.topic} ({b.language}, {b.target_words} words)")
+    print(f"readers:      {b.audience}")
+    print(f"main keyword: {b.main_keyword}   subject: {', '.join(b.subject)}")
+    print("keywords:     " + ", ".join(
+        k.text + ("" if k.origin == "autocomplete" else " (model)") for k in b.keywords
+    ))  # fmt: skip
+    print(
+        f"research:     {u.searches} searches; {u.pages_read} pages read, {u.pages_failed}"
+        f" failed, {u.pages_skipped} skipped"
+    )
+    print("\nquestions readers ask")
+    for q in b.questions:
+        answer = ", ".join(q.facts) if q.facts else "no source answers it"
+        origin = "" if q.origin == "autocomplete" else " (model)"
+        risky = " [disease: no claims]" if q.risky else ""
+        print(f"  {q.id:<4} {q.text}{origin}{risky}  -> {answer}")
+    print("\ntop articles for the main keyword")
+    for c in b.competitors:
+        state = "" if c.status == "read" else f"  [{c.status}: {c.reason}]"
+        print(f"  {c.rank:>2}. tier {tier(c.tier)}  {c.url}{state}")
+        if c.covers:
+            print(f"      covers: {'; '.join(c.covers)}")
+    left = [q for q in b.gaps.questions] + b.gaps.other
+    print(f"  they leave out: {'; '.join(left) or '-'}")
+    print("\nsources and facts")
+    by_source: dict[str, list[briefs.Fact]] = {}
+    for f in b.facts:
+        by_source.setdefault(f.source, []).append(f)
+    for s in b.sources:
+        when = f", {s.published}" if s.published else ""
+        print(f"  {s.id:<4} tier {s.tier} {s.source:<10} {s.site or s.url}{when}")
+        print(f"       {(s.title or s.url)[:90]}")
+        for f in by_source.get(s.id, []):
+            answers = f" [{f.question}]" if f.question else ""
+            print(f"       {f.id:<4}{answers} {f.point}")
+            print(f'            "{f.quote[:160]}{"..." if len(f.quote) > 160 else ""}"')
+            print(f"            {f.link}")
+    print(f"\nangle: {b.angle or '-'}")
+    for note in b.notes:
+        print(f"note  {note}")
 
 
 async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
@@ -401,9 +477,6 @@ async def _cancel(settings: Settings, args: argparse.Namespace) -> int:
 
 
 async def _worker(settings: Settings, args: argparse.Namespace) -> int:
-    if not pipeline.RUNNERS:
-        print("no stage is built yet (research comes with Topic 4), so there's nothing to run")
-        return 0
     stages = ", ".join(pipeline.RUNNERS)
     print(f"running {stages}; Ctrl-C hands running posts back")
     await worker.run(settings, pipeline.RUNNERS, concurrency=args.concurrency, drain=args.drain)

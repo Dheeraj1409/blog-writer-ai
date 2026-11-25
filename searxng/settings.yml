@@ -23,6 +23,8 @@ server:
 
 search:
   safe_search: 1
+  # What the search box suggests: the brief's keywords and reader questions come from it.
+  autocomplete: google
   formats:
     - html
     - json  # what blogwriter reads

@@ -1,6 +1,7 @@
 """Fakes the tests share."""
 
 import json
+from collections.abc import Callable
 
 import httpx2 as httpx  # the HTTP library the openai SDK runs on
 from openai import AsyncOpenAI
@@ -67,9 +68,11 @@ def fake_gateway(
     status: int = 200,
     model: str = "llama3.2:latest",
     content: str = "ok",
+    reply: Callable[[dict], str] | None = None,
 ) -> AsyncOpenAI:
-    """An openai client whose gateway replies CONTENT (or STATUS with an error envelope), with
-    the gateway's headers, and keeps each request body in REQUESTS."""
+    """An openai client whose gateway replies CONTENT, or what REPLY makes of the request body
+    (or STATUS with an error envelope), with the gateway's headers, and keeps each request
+    body in REQUESTS."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -78,7 +81,7 @@ def fake_gateway(
         if status != 200:
             error = {"message": "upstream down", "type": "api_error", "param": None, "code": None}
             return httpx.Response(status, json={"error": error}, headers=headers)
-        reply = {
+        completion = {
             "id": "chatcmpl-1",
             "object": "chat.completion",
             "created": 0,
@@ -86,13 +89,16 @@ def fake_gateway(
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": content},
+                    "message": {
+                        "role": "assistant",
+                        "content": content if reply is None else reply(body),
+                    },
                     "finish_reason": "stop",
                 }
             ],
             "usage": {"prompt_tokens": 12, "completion_tokens": 1, "total_tokens": 13},
         }
-        return httpx.Response(200, json=reply, headers=headers)
+        return httpx.Response(200, json=completion, headers=headers)
 
     return AsyncOpenAI(
         base_url="http://gateway.test/v1",

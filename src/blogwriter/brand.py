@@ -134,6 +134,10 @@ class BrandFile(_Strict):
     audience: Text
     products: list[Product] = Field(min_length=1)
     words: Words = Field(default_factory=Words)
+    # Other names sources use for exactly the foods the brand writes about: research counts a
+    # passage as about the post only if it uses one. The brand owns these; a model's guesses
+    # can be wrong (llama3.2 called besan, raw gram flour, sattu).
+    names: dict[Text, list[Text]] = Field(default_factory=dict)
     claims: list[Claim] = Field(default_factory=list)
     defaults: Defaults
     images: Images
@@ -172,6 +176,7 @@ class Profile(_Strict):
     audience: str
     products: list[Product]
     words: Words  # avoid: the brand's words and AVOID_ALWAYS
+    names: dict[str, list[str]] = Field(default_factory=dict)  # lower case
     claims: list[CheckedClaim]
     defaults: Defaults
     images: ImageStyle
@@ -251,6 +256,7 @@ def build(
         audience=given.audience,
         products=given.products,
         words=Words(use=given.words.use, avoid=avoid),
+        names={k.lower(): [n.lower() for n in v] for k, v in given.names.items()},
         claims=claims,
         defaults=given.defaults,
         images=ImageStyle(**given.images.model_dump()),

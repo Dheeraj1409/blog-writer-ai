@@ -22,6 +22,12 @@ words:
   use: [NisargSattva, sattu]  # the brand name is one word, capital N and S
   avoid: [miracle, detox, guilt-free, magic, cleanse, flush out toxins]
 
+# Other names sources use for exactly these foods. Research counts a passage as about a post's
+# subject only if it uses the subject or one of these; without them it trusts the model's
+# guesses, and llama3.2 guessed besan (raw gram flour, a different food).
+names:
+  sattu: [roasted gram flour, roasted bengal gram flour, roasted chickpea flour]
+
 # What the brand may claim, and the proof. A claim without proof stays pending, and the writer
 # can't use it. The kinds follow the FSSAI Advertising and Claims Regulations, 2018: nutrition,
 # non-addition, health, disease-risk, conditional, dietary-guideline.

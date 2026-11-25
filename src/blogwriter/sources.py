@@ -91,3 +91,13 @@ def classify(url: str) -> Kind:
 
 def tier(kind: Kind) -> int | None:
     return TIERS.get(kind)
+
+
+# Searches for evidence run once per group, so tier-1 sites fill the results: in Topic 3's trial,
+# plain queries found 3 tier-1 pages in 24. A group is an OR of "site:" filters, so it stays
+# short: India's government and research institutes (ICMR-NIN, FSSAI, Eat Right India, the
+# ministries), and international health research (PubMed Central, WHO, FAO).
+SITE_GROUPS: dict[str, tuple[str, ...]] = {
+    "india": ("gov.in", "nic.in", "res.in"),
+    "research": ("nih.gov", "who.int", "fao.org"),
+}

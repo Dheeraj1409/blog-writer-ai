@@ -95,6 +95,7 @@ class Page:
     flags: tuple[str, ...] = ()  # what the reader noticed: text aimed at a model, truncation
     bytes: int | None = None
     ms: int | None = None
+    headings: tuple[str, ...] = ()  # an HTML page's h2 and h3, in order
 
     @property
     def words(self) -> int:
@@ -282,8 +283,9 @@ class Reader:
         flags: list[str] = []
         starts: list[int] = []
         title = site = published = None
+        headings: list[str] = []
         if fmt == "html":
-            title, site, published, text = _html(body, final_url, flags)
+            title, site, published, text, headings = _html(body, final_url, flags)
         elif fmt == "pdf":
             title, parts = _pdf(body, s.max_pdf_pages, flags)
             cleaned = [clean(part, flags) for part in parts]
@@ -313,6 +315,7 @@ class Reader:
             text=text,
             page_starts=tuple(starts),
             flags=tuple(dict.fromkeys(flags)),
+            headings=tuple(dict.fromkeys(h for h in (clean(h, flags) for h in headings) if h)),
         )
 
 
@@ -344,9 +347,18 @@ _HIDDEN = (
 )
 
 
+# Headings of the article, not of the site's menus, sidebars and footers.
+_HEADINGS = (
+    "//*[self::h2 or self::h3]"
+    "[not(ancestor::nav or ancestor::header or ancestor::footer or ancestor::aside"
+    " or ancestor::form)]"
+)
+MAX_HEADINGS = 40
+
+
 def _html(
     body: bytes, url: str, flags: list[str]
-) -> tuple[str | None, str | None, date | None, str]:
+) -> tuple[str | None, str | None, date | None, str, list[str]]:
     try:
         tree: HtmlElement | None = load_html(body)
         if tree is None:
@@ -357,6 +369,9 @@ def _html(
             for found in _aimed_at_models(element.text_content()):
                 flags.append(f"{found}, in hidden text (removed)")
             element.drop_tree()
+        headings = [" ".join(h.text_content().split())[:150] for h in tree.xpath(_HEADINGS)][
+            :MAX_HEADINGS
+        ]
         extracted = trafilatura.extract(
             tree,
             url=url,
@@ -377,7 +392,7 @@ def _html(
         published = date.fromisoformat(data["date"]) if data.get("date") else None
     except ValueError:
         published = None
-    return data.get("title"), data.get("sitename"), published, data.get("text") or ""
+    return data.get("title"), data.get("sitename"), published, data.get("text") or "", headings
 
 
 def _pdf(body: bytes, max_pages: int, flags: list[str]) -> tuple[str | None, list[str]]:

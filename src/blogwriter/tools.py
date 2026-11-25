@@ -1,5 +1,6 @@
-"""The research agent's tools for one post: search the web, read a page. Each result is saved as
-the post's evidence (the searches and pages tables), within the post's budgets.
+"""The research agent's tools for one post: search the web, read a page, ask what a search box
+suggests. Searches and pages are saved as the post's evidence (the searches and pages tables),
+within the post's budgets; suggestions are saved as steps.
 
 - Once per post. A search or a page done before returns what was saved, so a stage that runs
   again after a crash or a retry fetches nothing new. A page that failed stays failed: there
@@ -14,6 +15,7 @@ the post's evidence (the searches and pages tables), within the post's budgets.
 
 import asyncio
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx2 as httpx
@@ -21,6 +23,7 @@ from psycopg.types.json import Jsonb
 
 from blogwriter import search, sources, web
 from blogwriter.jobs import LeaseLost, StageContext
+from blogwriter.search import Hit
 
 
 class BudgetSpent(Exception):
@@ -38,7 +41,7 @@ class Source:
 # In web.Page's field order.
 _PAGE = (
     "url, status, source, tier, reason, final_url, format, title, site, published, text,"
-    " page_starts, flags, bytes, ms"
+    " page_starts, flags, bytes, ms, headings"
 )
 
 
@@ -52,31 +55,47 @@ class Tools:
         self._page_locks: dict[str, asyncio.Lock] = {}
         self._opening = 0  # pages being read now, not saved yet
 
-    async def search(self, query: str) -> list[search.Hit]:
-        """What the agent sees for QUERY (search.ranked); all the hits are saved."""
+    async def search(self, query: str, domains: Sequence[str] = ()) -> list[Hit]:
+        """What the agent sees for QUERY (search.ranked); all the hits are saved. DOMAINS: only
+        pages on these sites."""
+        return search.ranked(await self.results(query, domains), self.ctx.settings.search_results)
+
+    async def results(self, query: str, domains: Sequence[str] = ()) -> list[Hit]:
+        """Every hit for QUERY in the provider's order, not-sources included: what ranks. A
+        search is saved under its query with the site filter, as a provider would show it."""
         query = " ".join(query.lower().split())
         if not query:
             raise ValueError("an empty query")
+        key = search.with_sites(query, domains)
         s, post = self.ctx.settings, self.ctx.post
         async with self._searching:
             cur = await self.ctx.conn.execute(
                 "SELECT hits FROM searches WHERE post_id = %s AND query = %s",
-                (post.post_id, query),
+                (post.post_id, key),
             )
             if (row := await cur.fetchone()) is not None:
-                return search.ranked([search.Hit(**h) for h in row[0]], s.search_results)
+                return [Hit(**h) for h in row[0]]
             if (used := await self._count("searches")) >= s.max_searches:
                 raise BudgetSpent(f"all {used} searches are used")
             start = time.perf_counter()
-            hits = await search.search(self.client, s, query)
+            hits = await search.search(self.client, s, query, domains)
             ms = round((time.perf_counter() - start) * 1000)
             await self._insert(
                 "INSERT INTO searches (post_id, query, provider, hits, ms)"
                 " SELECT post_id, %s::text, %s::text, %s, %s::integer FROM posts"
                 " WHERE post_id = %s AND lease_token = %s FOR SHARE RETURNING post_id",
-                (query, s.search_provider, Jsonb([h.to_json() for h in hits]), ms),
+                (key, s.search_provider, Jsonb([h.to_json() for h in hits]), ms),
             )
-        return search.ranked(hits, s.search_results)
+        return hits
+
+    async def suggest(self, query: str) -> list[str]:
+        """What a search box suggests for QUERY, asked once per post (a step). Cheap and
+        bounded by the caller, so it has no budget of its own."""
+        query = " ".join(query.lower().split())
+        settings = self.ctx.settings
+        return await self.ctx.step(
+            f"suggest:{query}", lambda: search.suggest(self.client, settings, query)
+        )
 
     async def read(self, url: str) -> Source:
         """URL's page, read once for the post. Never raises for the page's sake (a page that
@@ -152,7 +171,8 @@ class Tools:
         return await self._insert(
             f"INSERT INTO pages (post_id, {_PAGE}, sha256) SELECT post_id, %s::text, %s::text,"
             " %s::text, %s::smallint, %s::text, %s::text, %s::text, %s::text, %s::text,"
-            " %s::date, %s::text, %s::integer[], %s::text[], %s::integer, %s::integer, %s::text"
+            " %s::date, %s::text, %s::integer[], %s::text[], %s::integer, %s::integer,"
+            " %s::text[], %s::text"
             " FROM posts WHERE post_id = %s AND lease_token = %s FOR SHARE RETURNING page_id",
             (
                 p.url,
@@ -170,6 +190,7 @@ class Tools:
                 list(p.flags),
                 p.bytes,
                 p.ms,
+                list(p.headings),
                 web.digest(p.text) if p.text is not None else None,
             ),
         )
@@ -186,5 +207,6 @@ class Tools:
 
 def _source(row: tuple) -> Source:
     page_id, *fields = row
-    fields[11], fields[12] = tuple(fields[11]), tuple(fields[12])  # page_starts, flags
+    for i in (11, 12, 15):  # page_starts, flags, headings: arrays come back as lists
+        fields[i] = tuple(fields[i])
     return Source(page_id, web.Page(*fields))

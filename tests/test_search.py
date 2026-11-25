@@ -124,3 +124,61 @@ def test_the_agent_sees_sources_only_most_trusted_first() -> None:
     hits = [hit(1, 3), hit(2, None), hit(3, 1), hit(4, 2), hit(5, 1)]
     assert [h.rank for h in search.ranked(hits, 10)] == [3, 5, 4, 1]
     assert [h.rank for h in search.ranked(hits, 2)] == [3, 5]
+
+
+async def test_a_search_limited_to_sites_carries_site_operators() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=fakes.searxng(["https://www.nin.res.in/a.pdf"]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await search.search(client, _settings(), "sattu protein", ("gov.in", "res.in"))
+        await search.search(client, _settings(), "sattu protein", ("nih.gov",))
+
+    assert [r.url.params["q"] for r in requests] == [
+        "sattu protein (site:gov.in OR site:res.in)",
+        "sattu protein site:nih.gov",
+    ]
+
+
+async def test_tavily_limits_sites_with_its_own_parameter() -> None:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"results": []})
+
+    settings = _settings(search_provider="tavily", search_api_key="tvly-key")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await search.search(client, settings, "sattu", ("gov.in",))
+
+    assert (bodies[0]["query"], bodies[0]["include_domains"]) == ("sattu", ["gov.in"])
+
+
+async def test_suggestions_come_cleaned_and_in_order() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        found = ["Sattu Benefits for Health", "sattu  drink benefits", "sattu benefits for health"]
+        return httpx.Response(200, json=["sattu benefits", found, [], [], {}])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        found = await search.suggest(client, _settings(), "sattu benefits")
+
+    assert found == ["sattu benefits for health", "sattu drink benefits"]
+    assert (requests[0].url.path, requests[0].url.params["q"]) == (
+        "/autocompleter",
+        "sattu benefits",
+    )
+
+
+async def test_a_provider_without_suggestions_gives_none() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request expected")
+
+    settings = _settings(search_provider="brave", search_api_key="k")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        assert await search.suggest(client, settings, "sattu") == []
