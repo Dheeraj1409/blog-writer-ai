@@ -1,0 +1,37 @@
+[project]
+name = "blogwriter"
+version = "0.1.0"
+description = "Researched, fact-checked blog posts drafted to WordPress by a team of agents, with a person approving"
+readme = "README.md"
+authors = [
+    { name = "Dheeraj", email = "108210916+Dheeraj1409@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=3.55.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[project.scripts]
+blogwriter = "blogwriter.cli:main"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+]

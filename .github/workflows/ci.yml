@@ -1,0 +1,30 @@
+# Every push and pull request: lint, and the tests against a real Postgres. No test calls the
+# gateway (the model-call tests use a fake one).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: blog
+          POSTGRES_PASSWORD: blog
+          POSTGRES_DB: blog
+        ports: ["5435:5432"]
+        options: >-
+          --health-cmd "pg_isready -U blog -d blog" --health-interval 5s --health-retries 10
+    env:
+      GATEWAY_API_KEY: unused-in-ci  # settings require a value
+      DATABASE_URL: postgresql://blog:blog@127.0.0.1:5435/blog
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest
