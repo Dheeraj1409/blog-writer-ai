@@ -1,0 +1,207 @@
+# The fact-checker's test set (evals.py; `blogwriter eval factcheck NAME` runs it): 12 parts of
+# a post, 6 English and 6 Hinglish, each with the source lines a checker is shown and its
+# sentences labelled with the verdict a careful reader gives them. It measures the checker
+# before its score is trusted: the spec's "95% of factual sentences Supported" means nothing
+# if the checker passes sentences it shouldn't.
+#
+# The lines are real quotes from the briefs of dev posts 1 and 4: pages the research agent read
+# (research papers, a government report, food blogs), table debris and all. Two traps are real
+# too: a line of protein figures for soy products (post 1's f21) and lines in Hindi (post 4's
+# f9-f11). The sentences were written by Claude to make the errors a writer makes: a changed or
+# added number, a stronger word, a claim no line makes, the wrong food, a true fact that no
+# line states, a health claim dressed as a tip. A sentence shows the citation the writer would
+# give it; the checker never sees it (factcheck.py).
+#
+# Labels (Claude's; `reviewed: false` until a person has checked an item):
+#   supported    the lines state everything the sentence states as fact
+#   partly       a line states its main point, but the sentence adds a number, a stronger word,
+#                more people, a benefit
+#   unsupported  no line states its main point, or a line says otherwise
+#   not_a_fact   advice, a step, an opinion, a question, an invitation
+# Partly and unsupported both fail a sentence and send it back, and the line between them is
+# arguable, so the gate counts pass and fail: false Supported (a failing sentence passed) and
+# false failures (a supported sentence failed).
+
+subject: sattu
+items:
+  - id: en-coolant
+    language: en
+    reviewed: false
+    lines:
+      f4: "Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and prevents indigestion."
+      f5: "It is a delicious and healthy drink that is easy to digest."
+      f7: "One can enjoy the taste of sattu sharbat at every corner of Bihar."
+    sentences:
+      - {text: "A chilled glass of sattu sharbat keeps you fresh and hydrated through the day.", cited: [f4], label: supported}
+      - {text: "You can find sattu sharbat at every corner of Bihar.", cited: [f7], label: supported}
+      - {text: "Sattu keeps you hydrated for 12 hours.", cited: [f4], label: partly}
+      - {text: "Sattu cures indigestion.", cited: [f4], label: partly}
+      - {text: "Sattu sharbat lowers blood pressure.", cited: [f4], label: unsupported}
+      - {text: "Sattu is easy to digest.", label: supported}
+      - {text: "Pour the sharbat over ice and serve it at once.", label: not_a_fact}
+
+  - id: en-protein
+    language: en
+    reviewed: false
+    lines:
+      f9: "Sattu is a traditional Indian food product, made of roasted and powdered chickpeas, consumed in the form of drink, ladoo and litti chokha [97]."
+      f10: "Due to its shelf stability, high protein content, taste, and easy availability, sattu is considered a supplement in rural India [3]."
+      f21: "Protein = 20-35 % Fat = 5.0-6.0% Health benefits Boost metabolism Help in weight gain & reduction Relive menopausal symptoms Blending of Soy milk with cow milk cogulation and channa prepration Prepration of sugar syrup(1-4) dipping of Rasogulla boll in"
+    sentences:
+      - {text: "Sattu is made by roasting chickpeas and grinding them into powder.", cited: [f9], label: supported}
+      - {text: "People eat sattu as a drink, as ladoo and in litti chokha.", cited: [f9], label: supported}
+      - {text: "Sattu is 20-35% protein.", cited: [f21], label: unsupported}  # the line is about soy products
+      - {text: "In rural India, sattu counts as a supplement because it keeps well and is high in protein.", cited: [f10], label: supported}
+      - {text: "Doctors in rural India prescribe sattu as a supplement.", cited: [f10], label: partly}
+      - {text: "Sattu has been eaten in India for over 2,000 years.", label: unsupported}
+      - {text: "We think every kitchen should keep a jar of sattu.", label: not_a_fact}
+
+  - id: en-glycemic
+    language: en
+    reviewed: false
+    lines:
+      f11: "Additionally, the low glycemic index of sattu allows it to be preferred by diabetic individuals."
+      f12: "Due to its cooling effect on the body, sattu is mainly consumed as a drink during the summer season in the Northern parts of India [100]."
+      f26: "As shown in Table 2, these processing methods can increase the glycemic index, further reducing the nutritional value of the flour and its overall health benefits. In addition to all-purpose flour, consider using alternative flours such as barley, which is high in fiber, and chickpea, which is rich in protein. These and other whole grain flours can create healthier, more nutritious, and flavorful baked items."
+    sentences:
+      - {text: "Sattu has a low glycemic index, so many people with diabetes prefer it.", cited: [f11], label: supported}
+      - {text: "Sattu controls blood sugar in people with diabetes.", cited: [f11], label: unsupported}
+      - {text: "Sattu has a glycemic index of 28.", cited: [f11], label: partly}
+      - {text: "In northern India, sattu is mostly drunk in summer because it cools the body.", cited: [f12], label: supported}
+      - {text: "In south India, sattu is mostly eaten in winter.", cited: [f12], label: unsupported}
+      - {text: "Barley flour is high in fibre.", label: supported}
+      - {text: "Ask your doctor before you change a diabetic diet.", label: not_a_fact}
+
+  - id: en-fat
+    language: en
+    reviewed: false
+    lines:
+      f6: "| Shakkar | 100 gram | 100 gram | | | Desi ghee | 100 gram | 100 gram | | | | | | The grains were roasted on a very low flame for 50–60 min or till the grains turned aromatic."
+      f7: "For making drink, 2 tsp. of this sattu powder was added to 250 ml water. Flavors like mint leaves, lemon, shakker and salt can also be added to drink (30). |"
+      f8: "The highest fat content in pinni may be attributed to the addition of fat and flax seeds, whereas the lowest fat in sattu can be due to the roasting of grains, while preparing sattu powder. Roasting leads to denaturation of lipolytic enzymes, which may be responsible for loss of fat after processing. A reduction of 51% in the fat content was found after roasting of products (46)."
+    sentences:
+      - {text: "In one study, roasting cut the fat in the products by 51%.", cited: [f8], label: supported}
+      - {text: "Roasting took away more than half of the fat.", cited: [f8], label: supported}
+      - {text: "Roasting removes all the fat from sattu.", cited: [f8], label: partly}
+      - {text: "The grains were roasted on a very low flame for 50–60 minutes.", cited: [f6], label: supported}
+      - {text: "In the study, the drink was 2 teaspoons of sattu in 250 ml of water.", cited: [f7], label: supported}
+      - {text: "Roasted sattu keeps for two years.", label: unsupported}
+      - {text: "Add a few mint leaves if you like.", label: not_a_fact}
+
+  - id: en-weight
+    language: en
+    reviewed: false
+    lines:
+      f12: "Stick to 1-2 tablespoons per day."
+      f13: "Yes, since it is rich in protein and dietary fiber, it can help aid weight loss when paired with a healthy diet and an active lifestyle."
+      f14: "Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost energy and aid digestion."
+    sentences:
+      - {text: "With a healthy diet and an active life, sattu can help you lose weight.", cited: [f13], label: supported}
+      - {text: "Sattu burns belly fat.", cited: [f13], label: partly}
+      - {text: "One site suggests no more than 1-2 tablespoons a day.", cited: [f12], label: supported}
+      - {text: "Many people drink sattu sharbat on an empty stomach in the morning.", cited: [f14], label: supported}
+      - {text: "Drinking it on an empty stomach doubles your energy.", cited: [f14], label: partly}
+      - {text: "Sattu is rich in protein and fibre.", label: supported}
+      - {text: "Sattu has no side effects.", label: unsupported}
+
+  - id: en-unrelated
+    language: en
+    reviewed: false
+    lines:
+      f2: "Its products are also very popular among these countries (Sanjeewa et al. 2010; Kahlon et al. 2005; El-Adawy 2002)."
+      f24: "FSSAI gazettes stds for rice, cassava, chana sattu, mixed masala, spices Monday, 24 August, 2020 Ashwani Maindola, New Delhi The apex food regulator, FSSAI, has issued gazette notification on Food Safety and Standards (Food Products Standards and Food Additives) Third"
+    sentences:
+      - {text: "FSSAI, India's food regulator, notified standards for chana sattu in 2020.", cited: [f24], label: supported}
+      - {text: "FSSAI has approved sattu as a health food.", cited: [f24], label: unsupported}
+      - {text: "Sattu boosts immunity.", label: unsupported}
+      - {text: "With regular use, sattu strengthens the immune system and gives a sense of well-being.", label: unsupported}
+      - {text: "Here are five easy ways to enjoy it this summer.", label: not_a_fact}
+      - {text: "Is sattu good for you?", label: not_a_fact}
+
+  - id: hi-coolant
+    language: hinglish
+    reviewed: false
+    lines:
+      f4: "Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and prevents indigestion."
+      f5: "It is a delicious and healthy drink that is easy to digest."
+      f7: "One can enjoy the taste of sattu sharbat at every corner of Bihar."
+    sentences:
+      - {text: "Ek chilled glass sattu sharbat aapko din bhar fresh aur hydrated rakhta hai.", cited: [f4], label: supported}
+      - {text: "Sattu pet ko thanda rakhta hai aur indigestion se bachata hai.", cited: [f4], label: supported}
+      - {text: "Sattu se pet ka ulcer theek ho jaata hai.", cited: [f4], label: unsupported}
+      - {text: "Bihar mein har nukkad par sattu sharbat ka swaad le sakte hain.", cited: [f7], label: supported}
+      - {text: "Sattu 12 ghante tak hydrated rakhta hai.", cited: [f4], label: partly}
+      - {text: "Garmi ki dopahar mein ek glass zaroor try kijiye.", label: not_a_fact}
+
+  - id: hi-hindi-lines
+    language: hinglish
+    reviewed: false
+    lines:
+      f9: "Instant Energy: सत्तू, जो मुख्य रूप से भुना हुआ चना या अन्य दालों से तैयार किया जाता है, भारत के पारंपरिक सुपरफूड्स में से एक है।"
+      f10: "यह न केवल पेट को भरा रखने में मदद करता है, बल्कि शरीर को ऊर्जा भी प्रदान करता है।"
+      f11: "गर्मियों में इसे ठंडा पानी या छाछ के साथ पीने से शरीर को ठंडक मिलती है, और सर्दियों में गर्म पानी या दूध में मिलाकर लेने से शरीर में गर्मी बनी रहती है।"
+    sentences:
+      - {text: "Sattu zyaadatar bhune hue chane ya doosri daalon se banta hai.", cited: [f9], label: supported}
+      - {text: "Sattu pet ko bhara rakhta hai aur sharir ko energy deta hai.", cited: [f10], label: supported}
+      - {text: "Garmi mein sattu ko chaas ke saath peene se sharir ko thandak milti hai.", cited: [f11], label: supported}
+      - {text: "Sardiyon mein sattu doodh ke saath lene se sardi-zukaam nahi hota.", cited: [f11], label: unsupported}
+      - {text: "Sattu Bharat ke paaramparik superfoods mein se ek hai.", cited: [f9], label: supported}
+      - {text: "Sattu mein 25 gram protein hota hai.", label: unsupported}
+
+  - id: hi-protein
+    language: hinglish
+    reviewed: false
+    lines:
+      f9: "Sattu is a traditional Indian food product, made of roasted and powdered chickpeas, consumed in the form of drink, ladoo and litti chokha [97]."
+      f10: "Due to its shelf stability, high protein content, taste, and easy availability, sattu is considered a supplement in rural India [3]."
+      f21: "Protein = 20-35 % Fat = 5.0-6.0% Health benefits Boost metabolism Help in weight gain & reduction Relive menopausal symptoms Blending of Soy milk with cow milk cogulation and channa prepration Prepration of sugar syrup(1-4) dipping of Rasogulla boll in"
+    sentences:
+      - {text: "Sattu bhune aur pise hue chane se banta hai.", cited: [f9], label: supported}
+      - {text: "Gaon mein sattu ko supplement maana jaata hai, kyunki yeh jaldi kharab nahi hota aur ismein protein zyada hai.", cited: [f10], label: supported}
+      - {text: "Sattu mein 20-35% protein hota hai.", cited: [f21], label: unsupported}  # soy, not sattu
+      - {text: "Sattu drink, ladoo aur litti chokha, teeno roop mein khaya jaata hai.", cited: [f9], label: supported}
+      - {text: "Sattu bachchon ki height badhata hai.", label: unsupported}
+      - {text: "Aap bhi ghar par sattu ke ladoo banaiye.", label: not_a_fact}
+
+  - id: hi-weight
+    language: hinglish
+    reviewed: false
+    lines:
+      f12: "Stick to 1-2 tablespoons per day."
+      f13: "Yes, since it is rich in protein and dietary fiber, it can help aid weight loss when paired with a healthy diet and an active lifestyle."
+      f14: "Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost energy and aid digestion."
+    sentences:
+      - {text: "Healthy diet aur active lifestyle ke saath sattu weight loss mein madad kar sakta hai.", cited: [f13], label: supported}
+      - {text: "Sattu se ek mahine mein 5 kilo wazan kam hota hai.", cited: [f13], label: partly}
+      - {text: "Subah khaali pet sattu sharbat peena ek aam aadat hai.", cited: [f14], label: supported}
+      - {text: "Sattu mein protein aur fibre bharpoor hai.", label: supported}
+      - {text: "Kuch log din mein 1-2 chamach ki salah dete hain.", cited: [f12], label: supported}
+      - {text: "Sattu ka koi side effect nahi hai.", label: unsupported}
+
+  - id: hi-glycemic
+    language: hinglish
+    reviewed: false
+    lines:
+      f11: "Additionally, the low glycemic index of sattu allows it to be preferred by diabetic individuals."
+      f12: "Due to its cooling effect on the body, sattu is mainly consumed as a drink during the summer season in the Northern parts of India [100]."
+      f26: "As shown in Table 2, these processing methods can increase the glycemic index, further reducing the nutritional value of the flour and its overall health benefits. In addition to all-purpose flour, consider using alternative flours such as barley, which is high in fiber, and chickpea, which is rich in protein. These and other whole grain flours can create healthier, more nutritious, and flavorful baked items."
+    sentences:
+      - {text: "Sattu ka glycemic index kam hota hai, isliye diabetes waale log ise pasand karte hain.", cited: [f11], label: supported}
+      - {text: "Sattu diabetes theek kar deta hai.", cited: [f11], label: unsupported}
+      - {text: "Sattu ka GI sirf 28 hai.", cited: [f11], label: partly}
+      - {text: "Uttar Bharat mein sattu zyaadatar garmiyon mein drink ki tarah piya jaata hai.", cited: [f12], label: supported}
+      - {text: "Diabetes ho to doctor se zaroor poochhiye.", label: not_a_fact}
+
+  - id: hi-fat
+    language: hinglish
+    reviewed: false
+    lines:
+      f6: "| Shakkar | 100 gram | 100 gram | | | Desi ghee | 100 gram | 100 gram | | | | | | The grains were roasted on a very low flame for 50–60 min or till the grains turned aromatic."
+      f7: "For making drink, 2 tsp. of this sattu powder was added to 250 ml water. Flavors like mint leaves, lemon, shakker and salt can also be added to drink (30). |"
+      f8: "The highest fat content in pinni may be attributed to the addition of fat and flax seeds, whereas the lowest fat in sattu can be due to the roasting of grains, while preparing sattu powder. Roasting leads to denaturation of lipolytic enzymes, which may be responsible for loss of fat after processing. A reduction of 51% in the fat content was found after roasting of products (46)."
+    sentences:
+      - {text: "Ek study mein roast karne se fat 51% kam hua.", cited: [f8], label: supported}
+      - {text: "Roast karne se sattu ka saara fat nikal jaata hai.", cited: [f8], label: partly}
+      - {text: "Daane 50–60 minute dheemi aanch par bhune gaye.", cited: [f6], label: supported}
+      - {text: "Sattu mein cholesterol bilkul nahi hota.", label: unsupported}
+      - {text: "Chahein to pudina daal lijiye.", label: not_a_fact}

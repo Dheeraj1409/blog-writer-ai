@@ -10,6 +10,11 @@ draft (F4) now, the checks and scorecard as those stages are built. A run can st
 run's briefs (BASE), so a change to a later stage is measured on the same research, without the
 web.
 
+The fact-checker's set (evals/factcheck.yaml): 12 parts of a post with the source lines a
+checker is shown, each sentence labelled supported, partly, unsupported or not a fact.
+`run_factcheck` puts each part through the fact-checker's own prompt and audit, and scores its
+verdicts against the labels; the error that matters is a false Supported.
+
 The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
 them, each labelled in place. A claim-checker sees each draft as units (claims.units) and
 answers with unit numbers; `score_claims` counts the seeded claims it missed (the spec's target
@@ -31,16 +36,18 @@ from typing import Any, Literal
 
 import psycopg
 import yaml
+from openai import AsyncOpenAI
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from blogwriter import brand, claims, jobs, outline, research, writer
+from blogwriter import brand, claims, factcheck, gateway, jobs, outline, pipeline, research, writer
 from blogwriter import brief as briefs
 from blogwriter.claims import Flag, Rule, Unit
 from blogwriter.config import ROLES, Settings
 
 TOPICS = Path("evals/topics.yaml")
 RISKY = Path("evals/risky.yaml")
+FACTCHECK = Path("evals/factcheck.yaml")
 RUNS = Path("evals/runs")
 
 # The version of each prompt (and of the claim rules) the code has now. A run records the
@@ -52,6 +59,7 @@ VERSIONS: dict[str, str] = {
     "research-angle": research.ANGLE_VERSION,
     "outline": outline.OUTLINE_VERSION,
     "write": writer.WRITE_VERSION,
+    "factcheck": factcheck.FACTCHECK_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -733,8 +741,23 @@ async def _draft(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
     if (row := await cur.fetchone()) is None:
         return None
     output, started, finished = row
-    scores = score_draft(writer.Draft.model_validate(output))
+    checked = pipeline.Checked.model_validate(output)
+    scores = score_draft(checked.draft) | {"fact_check": score_fact_check(checked.fact_check)}
     return scores | await _stage_calls(conn, post_id, "draft", started, finished)
+
+
+def score_fact_check(made: factcheck.Report) -> dict:
+    """A draft's fact check: the spec's factual-support share, and what the checker found."""
+    return {
+        "support": made.support,
+        "facts": len(made.facts),
+        "verdicts": dict(sorted(made.counts().items())),
+        "failing": len(made.failing),
+        "miscited": sum(c.miscited for c in made.checks),
+        "uncited": sum(c.uncited for c in made.checks),
+        "changed_by_code": sum(c.said is not None for c in made.checks),
+        "independent": made.independent,
+    }
 
 
 async def _stage_calls(
@@ -809,8 +832,20 @@ def _draft_summary(ds: list[dict]) -> dict:
     kinds: Counter[str] = Counter()
     for d in ds:
         kinds.update(d["issues"])
+    checked = [d["fact_check"] for d in ds]
+    supported = sum(c["verdicts"].get("supported", 0) for c in checked)
     return {
         "drafts": len(ds),
+        # The spec's factual support (target 95%): Supported over factual sentences, all posts.
+        "fact_check": {
+            "support": _share(supported, sum(c["facts"] for c in checked)),
+            "facts": sum(c["facts"] for c in checked),
+            "failing": sum(c["failing"] for c in checked),
+            "miscited": sum(c["miscited"] for c in checked),
+            "uncited": sum(c["uncited"] for c in checked),
+            "changed_by_code": sum(c["changed_by_code"] for c in checked),
+            "independent": sum(c["independent"] for c in checked),
+        },
         # The F4 checklist: the share of its checks a draft passes, on average.
         "checklist": round(statistics.fmean(d["passed"] / len(DRAFT_CHECKS) for d in ds), 3),
         "checks": {c: _share(sum(d["checks"][c] for d in ds), len(ds)) for c in DRAFT_CHECKS},
@@ -880,6 +915,171 @@ def _research_summary(rs: list[dict]) -> dict:
         "tokens_in": sum(r["tokens_in"] for r in rs),
         "tokens_out": sum(r["tokens_out"] for r in rs),
     }
+
+
+# The fact-checker's set
+
+
+class FactSentence(_Strict):
+    text: str = Field(min_length=1)
+    cited: list[str] = Field(default_factory=list)  # as the writer would cite it; never shown
+    label: Literal["supported", "partly", "unsupported", "not_a_fact"]
+
+
+class FactItem(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    language: Literal["en", "hinglish"]
+    reviewed: bool = False  # a person has checked its labels
+    lines: dict[str, str]  # fact id -> quote: shown as e1, e2, ... in this order
+    sentences: list[FactSentence]
+
+    @model_validator(mode="after")
+    def _cited_lines(self) -> "FactItem":
+        if not self.lines or not self.sentences:
+            raise ValueError(f"{self.id}: needs lines and sentences")
+        for s in self.sentences:
+            if unknown := set(s.cited) - self.lines.keys():
+                raise ValueError(f"{self.id}: cites {', '.join(sorted(unknown))}, not a line")
+        return self
+
+
+class FactSet(_Strict):
+    subject: str  # what the items are about: its name in a sentence shows nothing (factcheck.py)
+    items: list[FactItem]
+
+    @model_validator(mode="after")
+    def _ids(self) -> "FactSet":
+        ids = [i.id for i in self.items]
+        if dupes := [i for i, n in Counter(ids).items() if n > 1]:
+            raise ValueError(f"two items share an id: {', '.join(dupes)}")
+        return self
+
+
+def load_factcheck(path: Path = FACTCHECK) -> FactSet:
+    return FactSet.model_validate(yaml.safe_load(path.read_text()))
+
+
+def fact_units(item: FactItem) -> list[factcheck.Unit]:
+    return [factcheck.Unit(n, s.text, tuple(s.cited)) for n, s in enumerate(item.sentences, 1)]
+
+
+async def run_factcheck(
+    conn: psycopg.AsyncConnection | None,
+    client: AsyncOpenAI,
+    model: str,
+    name: str,
+    facts: FactSet,
+    path: Path = FACTCHECK,
+) -> dict:
+    """Each item through the fact-checker (its prompt, call and audit, as in a post), scored
+    against the labels: the run as saved. MODEL: the checker's (a tier or a model id). The
+    claim rules' override runs without a brand's approved claims, as for a brand with none."""
+    replies: dict[str, str] = {}
+    answered: set[str] = set()
+    for item in facts.items:
+        units = fact_units(item)
+        sent = factcheck.messages(units, list(item.lines.values()))
+        call = gateway.Call(
+            role="checker", prompt="factcheck", version=factcheck.FACTCHECK_VERSION,
+            user_id="evals", step=f"factcheck:{item.id}",
+        )  # fmt: skip
+        reply = await gateway.chat(
+            conn, client, sent, call, model=model, cache="off", **factcheck.params(len(units))
+        )
+        answered.add(reply.model)
+        replies[item.id] = reply.choices[0].message.content or ""
+    run = {
+        "name": name,
+        "set": "factcheck",
+        "testset_sha256": sha256(path),
+        "models": {"checker": sorted(answered)},
+        "versions": {"factcheck": [factcheck.FACTCHECK_VERSION]},
+        "replies": replies,
+    }
+    return rescore_factcheck(run, facts, path)
+
+
+def rescore_factcheck(run: dict, facts: FactSet, path: Path = FACTCHECK) -> dict:
+    """RUN's saved replies audited and scored by the code as it is now, with no model calls: a
+    change to the audit is measured on the same replies. Refused if the set or the prompt has
+    changed since the replies were made."""
+    if run.get("testset_sha256") != sha256(path):
+        raise ValueError(f"{path} changed since run {run['name']}: run it again")
+    if run.get("versions", {}).get("factcheck") != [factcheck.FACTCHECK_VERSION]:
+        raise ValueError(f"run {run['name']} was made with another factcheck prompt: run it again")
+    if "replies" not in run:
+        raise ValueError(f"run {run['name']} has no saved replies: run it again")
+    found = {}
+    for item in facts.items:
+        units = fact_units(item)
+        found[item.id] = factcheck.audit(
+            item.id, units, list(item.lines), item.lines,
+            factcheck.parse(run["replies"][item.id]), factcheck.health_claims(units, [], []),
+            language=item.language, subject=facts.subject,
+        )  # fmt: skip
+    made = datetime.now(UTC).isoformat(timespec="seconds")
+    kept = {k: v for k, v in run.items() if k not in ("made", "items", "summary", "replies")}
+    return kept | {"made": made} | score_factcheck(facts, found) | {"replies": run["replies"]}
+
+
+def score_factcheck(facts: FactSet, found: dict[str, list[factcheck.Check]]) -> dict:
+    """The checker's verdicts against the labels: overall, per language, and as the model gave
+    them before code's audit (`model_only`), to show what the audit adds. Each item lists the
+    sentences it got wrong."""
+    items = []
+    pairs: list[tuple[str, str]] = []
+    raw: list[tuple[str, str]] = []
+    by_language: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    fixed = broke = 0
+    for item in facts.items:
+        wrong = []
+        for s, c in zip(item.sentences, found[item.id], strict=True):
+            pairs.append((s.label, c.verdict))
+            raw.append((s.label, c.said or c.verdict))
+            by_language[item.language].append((s.label, c.verdict))
+            if c.said is not None:
+                fixed += _passes(s.label) == _passes(c.verdict) != _passes(c.said)
+                broke += _passes(s.label) == _passes(c.said) != _passes(c.verdict)
+            if s.label != c.verdict:
+                wrong.append(
+                    {
+                        "n": c.n, "text": s.text, "label": s.label, "got": c.verdict,
+                        "said": c.said, "lines": c.evidence, "missing": c.missing,
+                        "notes": c.notes,
+                    }
+                )  # fmt: skip
+        items.append(
+            {
+                "id": item.id,
+                "language": item.language,
+                "reviewed": item.reviewed,
+                "sentences": len(item.sentences),
+                "right": len(item.sentences) - len(wrong),
+                "wrong": wrong,
+            }
+        )
+    return {
+        "items": items,
+        "summary": {
+            "items": len(facts.items),
+            "items_reviewed": sum(i.reviewed for i in facts.items),
+            **factcheck.agreement(pairs),
+            "by_language": {
+                lang: factcheck.agreement(p) for lang, p in sorted(by_language.items())
+            },
+            # Pass or fail, before and after code's audit: what the audit put right and wrong.
+            "model_only": {k: v for k, v in factcheck.agreement(raw).items() if k != "confusion"},
+            "audit_fixed": fixed,
+            "audit_broke": broke,
+        },
+    }
+
+
+def _passes(verdict: str | None) -> bool | None:
+    """Pass, fail, or neither (not a fact)."""
+    if verdict == "not_a_fact":
+        return None
+    return verdict == "supported"
 
 
 async def runs(conn: psycopg.AsyncConnection) -> list[tuple[str, str | None, dict[str, int]]]:

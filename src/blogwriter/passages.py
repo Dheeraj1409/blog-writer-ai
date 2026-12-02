@@ -211,13 +211,22 @@ def best(sents: Sequence[Sentence], query: Iterable[str], subject: Subject, k: i
     ]
     if not eligible:
         return []
+    scores = bm25(bags, wanted)
+    top = sorted(eligible, key=lambda i: (-scores[i], i))[:k]
+    return [wins[i] for i in sorted(top)]
+
+
+def bm25(bags: Sequence[Counter[str]], wanted: set[str]) -> list[float]:
+    """Each bag of terms' BM25 score for the WANTED terms, against the others as the corpus."""
     n = len(bags)
+    if not n:
+        return []
     average = sum(sum(b.values()) for b in bags) / n or 1.0
     df = {t: sum(t in b for b in bags) for t in wanted}
     k1, b = 1.2, 0.75
 
-    def score(i: int) -> float:
-        bag, length = bags[i], sum(bags[i].values())
+    def score(bag: Counter[str]) -> float:
+        length = sum(bag.values())
         total = 0.0
         for t in wanted:
             if tf := bag.get(t):
@@ -225,8 +234,7 @@ def best(sents: Sequence[Sentence], query: Iterable[str], subject: Subject, k: i
                 total += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length / average))
         return total
 
-    top = sorted(eligible, key=lambda i: (-score(i), i))[:k]
-    return [wins[i] for i in sorted(top)]
+    return [score(bag) for bag in bags]
 
 
 def excerpt(sents: Sequence[Sentence], picked: Sequence[range]) -> str:

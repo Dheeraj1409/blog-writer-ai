@@ -22,3 +22,15 @@ checks:
   - run: claims-rules
     metric: false_flags
     ceiling: 3
+
+  # The fact-checker on its labelled set (evals/factcheck.yaml), llama3.2 with code's audit.
+  # A false Supported is a failing sentence passed to the reader: the spec's 95% support score
+  # means nothing above it. Ceilings at this run's result plus one sentence for a model's noise;
+  # a hosted checker should bring both down and move them with it.
+  - run: factcheck-llama32
+    metric: false_supported
+    ceiling: 4
+    target: 0
+  - run: factcheck-llama32
+    metric: false_failures
+    ceiling: 13

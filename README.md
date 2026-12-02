@@ -20,7 +20,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Test set and eval harness | Done (below): 20 topics, 20 seeded risky drafts, eval runs, a gate in CI |
 | Outline and its approval | Done (below): the model plans and points at facts, code fixes and reviews, a person approves or edits a file |
 | Writer | Done (below): a call per part, facts cited by id and linked by code, gaps marked, the length held to 10%; on llama3.2 the F4 checklist is 5 of 11 |
-| Fact and claim checks | Next |
+| Fact-checker | Done (below): every sentence held to the brief's quotes, blind to its citations, the model's verdicts audited by code; llama3.2 is too lenient to be the checker (its labelled set below) |
+| Claim-checker and the rewrite loop | Next |
 | Images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
@@ -308,8 +309,8 @@ The writer (`writer.py`) turns the approved outline (the person's edit if they m
 brief's facts and the brand profile into the post the spec's F4 asks for: in the post's language,
 at the target length within 10%, with inline links to its sources, short paragraphs, and the
 brand's call to action at the end. A fact may appear only if it came from the brief; a fact the
-writer needs and doesn't have is marked as a gap. The fact- and claim-checkers (Topics 8-9) read
-the draft next, inside the same stage.
+writer needs and doesn't have is marked as a gap. The fact-checker (below) and the
+claim-checker (Topic 9) read the draft next, inside the same stage.
 
 ```mermaid
 flowchart LR
@@ -383,6 +384,103 @@ Open:
   claim-checker (Topic 9) decides, and the strict reading drops them (open since Topic 5).
 - No draft eval run yet: it needs briefs from a full research run (hosted model and search API).
 
+## Fact check
+
+The fact-checker (`factcheck.py`) reads every sentence of the draft before a person does, as the
+spec's F5 asks, and marks each factual one Supported, Partly supported or Not supported, with the
+source lines that support it. It runs in the draft stage, after the writer; the stage's output is
+the draft and its fact check together (`pipeline.Checked`), so the scorecard, the review page and
+the publisher read the same verdicts on the same text. The claim-checker, and sending failing
+sentences back to the writer (at most 2 rounds), are Topic 9.
+
+```mermaid
+flowchart LR
+    D[the draft's parts] --> U["sentences (code):<br/>citations and gaps read,<br/>then taken out"]
+    U --> L["lines (code): the part's facts,<br/>then the brief's best matches<br/>for its uncited sentences"]
+    L --> C["check (model, a call a part):<br/>sentences 1, 2, ...; lines e1, e2, ...<br/>as data; a verdict for each"]
+    C --> A["audit (code): no line named,<br/>few of its words in the lines,<br/>a number they lack,<br/>a health claim called no fact"]
+    A --> R["report: verdicts, miscited,<br/>uncited, the support share,<br/>checked by the writer's model?"]
+```
+
+```bash
+uv run blogwriter worker --drain             # the draft stage: the writer, then the fact-checker
+uv run blogwriter post draft 4               # the draft, and a line on its fact check
+uv run blogwriter post factcheck 4           # each factual sentence: verdict, lines, what's missing
+uv run blogwriter post factcheck 4 --all     # the sentences that aren't facts too
+uv run blogwriter post factcheck 4 --yaml > evals/spotchecks/post-4.yaml   # for a person to label
+uv run blogwriter eval spotcheck evals/spotchecks/*.yaml                   # their labels, scored
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| What a sentence is held to | The brief's facts: the part's own (cited, or given by the outline), then up to 4 others from the brief that best match its uncited sentences (BM25, sharing 2 words or more), 10 lines at most | The spec says "the source pages". The brief's facts are those pages' lines, cut by offsets and checked against the saved text, and they're what the writer was given. Searching whole pages again (a 150-page PDF) finds something that looks like support for almost anything, and a small model calls it Supported: the worst error a fact-checker can make. A true sentence the writer took from its own knowledge is Not supported even if some page says it, because nothing sourced it. Uncited sentences still get a chance at the rest of the brief |
+| Calls | One per part, as the writer's: its sentences numbered and its lines, ~550-1,200 tokens in; JSON held to a schema whose verdict is an enum | A call per sentence is the most accurate for a small model, and ~80 calls a post at 20-40 s each on this CPU. A whole post doesn't fit 4,096 tokens. A part is the writer's unit, so a rewritten part is checked again alone |
+| Blind | Sentences without their citations; lines numbered e1, e2, ... in the brief's order, with no ids and no sites | A checker shown "[f3]" anchors on f3. Blind, its answer can be compared with the writer's citation: supported by another line is miscited, supported with no citation is uncited. Both are for code to fix (a new link), not the writer |
+| Verdicts | The spec's three (supported, partly, unsupported), and not_a_fact: advice, steps, opinions, questions, scene-setting, the brand about itself. Also gap (the writer's mark: not sent) and unchecked (no verdict: counted as not supported) | The spec's 95% is a share of factual sentences, so something must say which are. not_a_fact is also how a lenient checker would game that share, so code limits it (next row) and the eval counts it |
+| The model judges, code audits | Supported or partly with no line named: not supported. Supported, in English, with fewer than a third of its words in the lines it names (the post's subject left out; words matched on their first 4 letters, so roasted is roasting): not supported. Supported with a number the lines lack: partly. Not a fact, for a sentence the claim rules read as a health, disease or nutrition claim: not supported. Wherever code changes a verdict, the checker's own is kept (`said`) with the reason | The research agent's rule: the model points, code checks what it can. llama3.2 passed "sattu can strengthen the immune system" on lines that never mention immunity, and "made from boiled and dried split chickpeas" on a Hindi line that says roasted. A word count can't read meaning, but a sentence whose words are mostly absent from its evidence isn't stated there. Numbers are where small models invent most (Topic 7). Keeping `said` lets the eval show what the audit adds |
+| Steps | `factcheck:<part>:<digest of the call>`; the reply saved as given, audited on every run | A rerun asks nothing again; a fix to the audit applies to saved replies; a part whose text changed (Topic 9's rewrites) is a new call, with no bookkeeping of rounds |
+| Independence | The `checker` role has its own model setting; the report records the models that wrote and that checked, and says when they're the same | A model checking its own writing passes what it believed when it wrote it. Every role is llama3.2 until there's a hosted key, so every check now says "not independent" |
+| Partly or not supported | Both fail a sentence (Topic 9 sends both back). The eval counts pass and fail; the 4-way confusion is reported only | Where "adds a number" ends and "a different claim" begins is arguable; two careful labellers split there. Pass or fail is what changes what happens to the draft |
+| Measuring the checker | A labelled set, `evals/factcheck.yaml` (Evals, below), run with `eval factcheck`; its raw replies saved in the run, so `--again` re-scores a change to the audit with no model calls. And the spec's spot-check by a person: `post factcheck --yaml` writes a post's verdicts with an empty `human` per sentence, `eval spotcheck` scores the labels | The spec's support score is the checker's verdict on the pipeline's own work: circular. It's worth as much as the checker is, so the checker is measured first: false Supported on sentences with known answers, then against a person on real posts |
+| Not truth | Supported means a source line says it, not that it's true | Truth is the sources' tiers (Topic 3) and the claim-checker's (Topic 9): a tier-3 blog's "sattu flushes out toxins" can be Supported here and is still a claim the brand may not make |
+
+**The fact-checker on llama3.2** (2026-12-02):
+
+| | Prompt v1 | Prompt v2 + the word floor |
+|---|---|---|
+| Labelled set: pass/fail accuracy (labelled facts) | 0.708 | 0.769 (English 0.857, Hinglish 0.667) |
+| Labelled set: false Supported (of 29 failing sentences) | 7 (12 before code's audit) | 3 (11 before the audit; the audit put 8 right, 0 wrong) |
+| Labelled set: false failures (of 36 supported sentences) | 12 | 12 |
+| Labelled set: support share, by the labels / by the checker | 0.554 / 0.477 | 0.554 / 0.415 |
+| Post 4: supported, of 71 factual sentences | 46 (65%) | 17 (24%) |
+| Post 4: partly / not supported / not facts | 21 / 4 / 11 | 21 / 33 / 11 |
+| Post 4: verdicts code changed | 3 | 31 |
+| Post 4: calls, model time, tokens in / out | 10, 5.6 min, 7,727 / 3,025 | 10, 5.8 min, 7,577 / 3,204 |
+
+- v1 is in `evals/runs/factcheck-llama32-v1.json` (stale now, kept for the record), v2 in
+  `evals/runs/factcheck-llama32.json`, which the gate holds: false Supported at most 4, false
+  failures at most 13.
+- v1's prompt gave an example of a stronger word ("all" for "some"), and llama3.2 answered
+  `missing: some` for a sentence in five, wherever a line said "some of them include". v2 asks
+  for the sentence's own words instead, and gets them ("a superfood due to its high nutritional
+  value").
+- llama3.2 is lenient where it matters most. Before the audit it passed 11 of the set's 29
+  failing sentences, among them "Sattu controls blood sugar in people with diabetes", "Sattu
+  diabetes theek kar deta hai" and the soy line's "20-35% protein" for sattu. The audit stops
+  most of them in English; it can't in Hinglish (lines in English or Hindi share few words with a
+  Hinglish sentence), where 2 of the 3 left are. The claim-checker (Topic 9) catches the disease
+  claim whatever the fact-checker says.
+- It is also noisy the other way: 12 of 36 supported sentences called partly, both versions,
+  mostly for an exact restatement ("People eat sattu as a drink, as ladoo and in litti chokha").
+  In Topic 9 each is a rewrite that wasn't needed.
+- On post 4 the floor turned 30 Supported into Not supported. Most are right: invented claims
+  (the immune system), sentences resting on a line the checker named that doesn't say them.
+  Some are scene-setting ("As the temperature rises, our minds turn to cooling foods") the
+  checker called facts, which now count against the score as failures instead of not counting.
+  The 24% is the honest number from this checker; how far it is from the truth is what the
+  5-post spot-check is for (`evals/spotchecks/post-4.yaml`: 82 sentences, waiting for a person).
+- The floor's third was set after seeing how this set's sentences overlap their lines (every
+  correctly supported English sentence had 0.4 or more of its words in its cited lines). So its
+  gain here is optimistic; post 4 is the check on sentences it wasn't set on, and the spot-check
+  will say how it does there.
+
+Open:
+- **A hosted checker, not the writer's model.** llama3.2 can't be trusted to pass sentences:
+  0.89 supported precision on the set, worse on real prose. Set `CHECKER_MODEL` to a hosted model
+  when there's a key, run `eval factcheck` again, and move the gate's ceilings with it.
+- **The labelled set's labels are Claude's** (0 of 12 parts reviewed), and the set is small:
+  one sentence is 1.3 points.
+- **The spot-check**: `evals/spotchecks/post-4.yaml` is the first of the spec's 5 posts; the other
+  4 need finished drafts from a full research run.
+- **Code's fixes for miscited and uncited sentences** (a new link to the line that supports it)
+  come with the rewrite loop (Topic 9).
+- **Whole pages as evidence**: a sentence Not supported by the brief may be on a page the brief
+  came from. Not searched, on purpose (above); a second pass that shows the person "a page says
+  this, unquoted" could come with the review page (Topic 13).
+- **The writer's sentences aren't marked as data** in the checker's prompt, only the lines are. A
+  sentence pasted from a page that held instructions would reach the checker unmarked. The
+  reader flags such pages (Topic 3), and the writer's copy check flags pasted sentences.
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
@@ -390,11 +488,15 @@ Two test sets, in `evals/`, and a gate that CI runs over the saved results:
 | Set | What it holds | What it measures |
 |---|---|---|
 | `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline and the draft now (the F2, F3 and F4 checklists below); fact support, claims, scorecard and cost as those stages are built |
+| `factcheck.yaml` | 12 parts of a post (6 English, 6 Hinglish): the source lines a fact-checker is shown, real quotes from the dev briefs (a line of soy figures and lines in Hindi among them), and 75 sentences labelled supported, partly, unsupported or not a fact | The fact-checker before its score is trusted: false Supported (a failing sentence passed), false failures, facts it calls not a fact; with the model's own verdicts beside the audited ones |
 | `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
 
 ```bash
 uv run blogwriter eval check                       # both sets: every label must be exactly one unit
 uv run blogwriter eval claims claims-rules         # a claim-checker on the risky drafts, saved
+uv run blogwriter eval factcheck factcheck-llama32 # the fact-checker on its labelled set, saved
+uv run blogwriter eval factcheck factcheck-llama32 --again   # its saved replies re-scored: no calls
+uv run blogwriter eval spotcheck evals/spotchecks/*.yaml     # a person's labels vs the checker
 uv run blogwriter eval topics research-v2          # the 20 topics queued as an eval run's posts
 uv run blogwriter eval topics research-v2 --only en-diabetes hi-summer   # or a few at a time
 uv run blogwriter worker --drain                   # the ordinary worker runs them
@@ -478,8 +580,8 @@ Open:
 - **No full topics run yet**: research on 20 topics takes about 6 hours on this laptop's CPU, and
   Google rate-limits the local SearXNG after a few posts. It needs a hosted model and a search API
   key; the gate gets the topic checks with that run.
-- Still to come, each with its stage: fact support and the 5-post spot-check (Topic 8), the
-  model claim-checker against the 0-missed target (Topic 9), voice match against the user's 20
+- Still to come, each with its stage: the 5-post spot-check of fact support (the tool is
+  built, Topic 8; it needs posts and a person), the model claim-checker against the 0-missed target (Topic 9), voice match against the user's 20
   ratings (Topic 11), edit effort (Topic 13), cost per post (once the gateway returns cost) and
   time (Topic 14).
 
@@ -487,10 +589,10 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, then the fact-checker, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `evals/` | The test sets (`topics.yaml`, `risky.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 

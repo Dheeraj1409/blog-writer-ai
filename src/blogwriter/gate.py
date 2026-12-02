@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from blogwriter import evals
 
 GATE = Path("evals/gate.yaml")
-SETS = {"topics": evals.TOPICS, "risky": evals.RISKY}
+SETS = {"topics": evals.TOPICS, "risky": evals.RISKY, "factcheck": evals.FACTCHECK}
 
 
 class Check(BaseModel):

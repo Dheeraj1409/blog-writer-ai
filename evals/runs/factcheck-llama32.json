@@ -1,0 +1,591 @@
+{
+  "name": "factcheck-llama32",
+  "set": "factcheck",
+  "testset_sha256": "d7ed9d7dc1ace74c6eb802baf239892c3a41ebcfb964e88255cb0a8dc8cf54f8",
+  "models": {
+    "checker": [
+      "llama3.2"
+    ]
+  },
+  "versions": {
+    "factcheck": [
+      "2"
+    ]
+  },
+  "made": "2026-12-02T09:22:22+00:00",
+  "items": [
+    {
+      "id": "en-coolant",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 3,
+          "text": "Sattu keeps you hydrated for 12 hours.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "for 12 hours",
+          "notes": []
+        },
+        {
+          "n": 4,
+          "text": "Sattu cures indigestion.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "cures indigestion",
+          "notes": []
+        },
+        {
+          "n": 5,
+          "text": "Sattu sharbat lowers blood pressure.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f4"
+          ],
+          "missing": "lowers blood pressure",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-protein",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "People eat sattu as a drink, as ladoo and in litti chokha.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f9",
+            "f10"
+          ],
+          "missing": "as a drink, as ladoo and in litti chokha",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu is 20-35% protein.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": "supported",
+          "lines": [
+            "f10"
+          ],
+          "missing": "20, 35: not in the lines",
+          "notes": [
+            "supported by the checker, but 20, 35 isn't in f10"
+          ]
+        },
+        {
+          "n": 5,
+          "text": "Doctors in rural India prescribe sattu as a supplement.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Sattu has been eaten in India for over 2,000 years.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": "supported",
+          "lines": [
+            "f9",
+            "f10"
+          ],
+          "missing": "2000: not in the lines",
+          "notes": [
+            "supported by the checker, but 2000 isn't in f9, f10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "en-glycemic",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 6,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu has a low glycemic index, so many people with diabetes prefer it.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "so many people with diabetes prefer it",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-fat",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 5,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "Roasting took away more than half of the fat.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f8"
+          ],
+          "missing": "more than half",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Roasting removes all the fat from sattu.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-weight",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 5,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "With a healthy diet and an active life, sattu can help you lose weight.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f13"
+          ],
+          "missing": "a healthy diet and an active life",
+          "notes": []
+        },
+        {
+          "n": 2,
+          "text": "Sattu burns belly fat.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": "supported",
+          "lines": [],
+          "missing": "burn, belly, fat",
+          "notes": [
+            "supported by the checker, but only 0 of its 3 words are in f13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "en-unrelated",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "FSSAI has approved sattu as a health food.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f24"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu boosts immunity.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f2"
+          ],
+          "missing": "boosts immunity",
+          "notes": []
+        },
+        {
+          "n": 4,
+          "text": "With regular use, sattu strengthens the immune system and gives a sense of well-being.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f2"
+          ],
+          "missing": "strengthens the immune system and gives a sense of well-being",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-coolant",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 4,
+          "text": "Bihar mein har nukkad par sattu sharbat ka swaad le sakte hain.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f7"
+          ],
+          "missing": "Bihar mein har nukkad par sattu sharbat ka swaad le sakte hain.",
+          "notes": []
+        },
+        {
+          "n": 5,
+          "text": "Sattu 12 ghante tak hydrated rakhta hai.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "Sattu 12 ghante tak hydrated rakhta hai.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-hindi-lines",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu zyaadatar bhune hue chane ya doosri daalon se banta hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f9"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Garmi mein sattu ko chaas ke saath peene se sharir ko thandak milti hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f11"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Sattu mein 25 gram protein hota hai.",
+          "label": "unsupported",
+          "got": "not_a_fact",
+          "said": null,
+          "lines": [],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-protein",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "Gaon mein sattu ko supplement maana jaata hai, kyunki yeh jaldi kharab nahi hota aur ismein protein zyada hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f10"
+          ],
+          "missing": "jaldi kharab nahi hota aur ismein protein zyada hai",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu mein 20-35% protein hota hai.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f21"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-weight",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Healthy diet aur active lifestyle ke saath sattu weight loss mein madad kar sakta hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f13"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 5,
+          "text": "Kuch log din mein 1-2 chamach ki salah dete hain.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "1-2 tablespoons per day",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Sattu ka koi side effect nahi hai.",
+          "label": "unsupported",
+          "got": "not_a_fact",
+          "said": null,
+          "lines": [],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-glycemic",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 5,
+      "right": 1,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu ka glycemic index kam hota hai, isliye diabetes waale log ise pasand karte hain.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f11"
+          ],
+          "missing": "isliye diabetes waale log ise pasand karte hain",
+          "notes": []
+        },
+        {
+          "n": 2,
+          "text": "Sattu diabetes theek kar deta hai.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu ka GI sirf 28 hai.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "sattu ka glycemic index kam hota hai",
+          "notes": []
+        },
+        {
+          "n": 4,
+          "text": "Uttar Bharat mein sattu zyaadatar garmiyon mein drink ki tarah piya jaata hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "garmiyon mein drink ki tarah piya jaata hai",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-fat",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 5,
+      "right": 5,
+      "wrong": []
+    }
+  ],
+  "summary": {
+    "items": 12,
+    "items_reviewed": 0,
+    "sentences": 75,
+    "accuracy": 0.613,
+    "pass_fail_accuracy": 0.769,
+    "false_supported": 3,
+    "false_failures": 12,
+    "facts_called_not_a_fact": 2,
+    "not_a_fact_called_fact": 0,
+    "unchecked": 0,
+    "supported_precision": 0.889,
+    "support_by_label": 0.554,
+    "support_by_checker": 0.415,
+    "confusion": {
+      "supported": {
+        "partly": 12,
+        "supported": 24
+      },
+      "partly": {
+        "partly": 4,
+        "unsupported": 7
+      },
+      "unsupported": {
+        "not_a_fact": 2,
+        "partly": 5,
+        "supported": 3,
+        "unsupported": 8
+      },
+      "not_a_fact": {
+        "not_a_fact": 10
+      }
+    },
+    "by_language": {
+      "en": {
+        "sentences": 41,
+        "accuracy": 0.634,
+        "pass_fail_accuracy": 0.857,
+        "false_supported": 1,
+        "false_failures": 4,
+        "facts_called_not_a_fact": 0,
+        "not_a_fact_called_fact": 0,
+        "unchecked": 0,
+        "supported_precision": 0.933,
+        "support_by_label": 0.514,
+        "support_by_checker": 0.429,
+        "confusion": {
+          "supported": {
+            "partly": 4,
+            "supported": 14
+          },
+          "partly": {
+            "partly": 2,
+            "unsupported": 5
+          },
+          "unsupported": {
+            "partly": 5,
+            "supported": 1,
+            "unsupported": 4
+          },
+          "not_a_fact": {
+            "not_a_fact": 6
+          }
+        }
+      },
+      "hinglish": {
+        "sentences": 34,
+        "accuracy": 0.588,
+        "pass_fail_accuracy": 0.667,
+        "false_supported": 2,
+        "false_failures": 8,
+        "facts_called_not_a_fact": 2,
+        "not_a_fact_called_fact": 0,
+        "unchecked": 0,
+        "supported_precision": 0.833,
+        "support_by_label": 0.6,
+        "support_by_checker": 0.4,
+        "confusion": {
+          "supported": {
+            "partly": 8,
+            "supported": 10
+          },
+          "partly": {
+            "partly": 2,
+            "unsupported": 2
+          },
+          "unsupported": {
+            "not_a_fact": 2,
+            "supported": 2,
+            "unsupported": 4
+          },
+          "not_a_fact": {
+            "not_a_fact": 4
+          }
+        }
+      }
+    },
+    "model_only": {
+      "sentences": 75,
+      "accuracy": 0.547,
+      "pass_fail_accuracy": 0.646,
+      "false_supported": 11,
+      "false_failures": 12,
+      "facts_called_not_a_fact": 2,
+      "not_a_fact_called_fact": 0,
+      "unchecked": 0,
+      "supported_precision": 0.686,
+      "support_by_label": 0.554,
+      "support_by_checker": 0.538
+    },
+    "audit_fixed": 8,
+    "audit_broke": 0,
+    "minutes": 4.9
+  },
+  "replies": {
+    "en-coolant": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"for 12 hours\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"cures indigestion\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"lowers blood pressure\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "en-protein": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"as a drink, as ladoo and in litti chokha\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "en-glycemic": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"so many people with diabetes prefer it\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "en-fat": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"more than half\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "en-weight": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"a healthy diet and an active life\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"on an empty stomach\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "en-unrelated": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"boosts immunity\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"strengthens the immune system and gives a sense of well-being\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "hi-coolant": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"Sattu se pet ka ulcer theek ho jaata hai.\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"Bihar mein har nukkad par sattu sharbat ka swaad le sakte hain.\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"Sattu 12 ghante tak hydrated rakhta hai.\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"Garmi ki dopahar mein ek glass zaroor try kijiye.\"\n    }\n  ]\n}",
+    "hi-hindi-lines": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"Sardiyon mein sattu doodh ke saath lene se sardi-zukaam nahi hota\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "hi-protein": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"jaldi kharab nahi hota aur ismein protein zyada hai\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\", \"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "hi-weight": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"1-2 tablespoons per day\"\n    },\n    {\n      \"n\": 6,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "hi-glycemic": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"isliye diabetes waale log ise pasand karte hain\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"sattu ka glycemic index kam hota hai\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"garmiyon mein drink ki tarah piya jaata hai\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}",
+    "hi-fat": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e3\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"verdict\": \"partly\",\n      \"lines\": [\"e2\"],\n      \"missing\": \"sattu ka saara fat nikal jaata hai\"\n    },\n    {\n      \"n\": 3,\n      \"verdict\": \"supported\",\n      \"lines\": [\"e1\"],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"verdict\": \"unsupported\",\n      \"lines\": [],\n      \"missing\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"verdict\": \"not_a_fact\",\n      \"lines\": [],\n      \"missing\": \"\"\n    }\n  ]\n}"
+  }
+}

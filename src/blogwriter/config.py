@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     # The writer's calls at once: one per part of the post (writer.py). 1 for the local Ollama,
     # for the same reason; a hosted model writes the parts together.
     writer_calls_at_once: int = 1
+    # The fact-checker's calls at once: one per part (factcheck.py). 1 here, for the same reason.
+    checker_calls_at_once: int = 1
     page_timeout_s: float = 30.0  # for a whole page, however slowly it arrives
     max_page_mb: float = 30.0  # ICMR-NIN's Dietary Guidelines for Indians (2024) PDF is 24 MB
     max_pdf_pages: int = 150  # those guidelines are 148 pages, ~20 s to extract on this CPU

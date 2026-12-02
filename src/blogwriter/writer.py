@@ -30,7 +30,6 @@ from collections.abc import Sequence
 from typing import Literal
 from urllib.parse import urlsplit
 
-import psycopg
 from pydantic import BaseModel, ConfigDict
 
 from blogwriter import brand, claims, jobs, outline, passages, voice, web
@@ -120,12 +119,7 @@ class Draft(_Model):
         return [(p.key, g) for p in self.parts for g in p.gaps]
 
 
-# The stage
-
-
-async def run(ctx: jobs.StageContext) -> dict:
-    """The stage's runner: the draft, as JSON."""
-    return (await write(ctx)).model_dump(mode="json")
+# The stage: pipeline.draft() runs the writer, then the fact-checker.
 
 
 async def write(ctx: jobs.StageContext) -> Draft:
@@ -787,13 +781,3 @@ def notes(draft: Draft) -> list[str]:
     if gaps := draft.gaps:
         out.append(f"{len(gaps)} gaps marked: facts the writer needed and the brief doesn't have")
     return out
-
-
-# Reading a post's draft
-
-
-async def current(conn: psycopg.AsyncConnection, post_id: int) -> Draft:
-    made = await outline.output(conn, post_id, "draft")
-    if made is None:
-        raise ValueError(f"post {post_id} has no draft yet")
-    return Draft.model_validate(made)

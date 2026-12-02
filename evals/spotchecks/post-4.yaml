@@ -1,0 +1,776 @@
+# Post 4's fact check, to label by hand: for each sentence, read its part's lines (open the links), then set
+# human: supported, partly, unsupported or not_a_fact. Score it: blogwriter eval spotcheck FILE
+post: 4
+version: '2'
+models:
+- llama3.2
+parts:
+- part: intro
+  lines:
+  - line: e1
+    fact: f1
+    quote: 'Not just this, there are many other health benefits of sattu, some of them include: – 1. Improves
+      bowel movement - Consuming sattu on an empty stomach improves the digestive tract. It has salt,
+      iron and fibre, which reduces the problem associated with stomach and improves the bowel movement.'
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e2
+    fact: f3
+    quote: Helps in weight loss - Sattu reduces bloating, increases metabolism and helps your body burn
+      calories effectively. 5. Increases energy - When consumed on an empty stomach, sattu stimulates
+      the growth of the red blood cells in the body.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e3
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  sentences:
+  - n: 1
+    text: As the temperature rises, our minds turn to cooling and comforting foods that bring us relief
+      from the heat.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: Sattu for summer is a staple in many Indian households, and for good reason.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 3
+    text: This traditional food has been a part of our culture for centuries, and its benefits are as
+      refreshing as a glass of chilled sharbat on a hot day.
+    checker: partly
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 4
+    text: According to Rajasthan Tourism, consuming sattu on an empty stomach has several health benefits,
+      including improving bowel movement, helping with weight loss, and increasing energy levels.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 5
+    text: Additionally, sattu acts as a coolant, keeping the body hydrated and soothing the stomach.
+    checker: supported
+    lines:
+    - e3
+    human: null
+  - n: 6
+    text: We'll explore these benefits and more in this article, and share 5 simple recipes to make the
+      most of sattu for summer.
+    checker: unsupported
+    lines: []
+    human: null
+- part: section-1
+  lines:
+  - line: e1
+    fact: f1
+    quote: 'Not just this, there are many other health benefits of sattu, some of them include: – 1. Improves
+      bowel movement - Consuming sattu on an empty stomach improves the digestive tract. It has salt,
+      iron and fibre, which reduces the problem associated with stomach and improves the bowel movement.'
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e2
+    fact: f2
+    quote: Flushes out toxins - Sattu has detoxifying properties. Consuming it every day keeps you healthy
+      and protects you from several health ailments. 3.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e3
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e4
+    fact: f13
+    quote: Yes, since it is rich in protein and dietary fiber, it can help aid weight loss when paired
+      with a healthy diet and an active lifestyle.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20since%20it%20is,and%20an%20active%20lifestyle.
+  - line: e5
+    fact: f14
+    quote: Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost
+      energy and aid digestion.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20drinking%20sattu%20sharbat,energy%20and%20aid%20digestion.
+  sentences:
+  - n: 1
+    text: Sattu is a traditional Indian drink made from roasted grains and is rich in fiber, iron, and
+      other essential nutrients.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    - e4
+    - e5
+    human: null
+  - n: 2
+    text: It has been a part of our cuisine for centuries, especially during the summer months when the
+      climate is hot.
+    checker: partly
+    lines:
+    - e1
+    - e2
+    - e3
+    - e4
+    - e5
+    human: null
+  - n: 3
+    text: In fact, sattu is an integral part of our monsoon traditions, where it is served as a refreshing
+      beverage to help combat the heat.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 4
+    text: 'Not just this, there are many other health benefits of sattu, some of them include: – Consuming
+      sattu on an empty stomach improves the digestive tract.'
+    checker: partly
+    lines:
+    - e1
+    - e2
+    - e3
+    - e4
+    - e5
+    human: null
+  - n: 5
+    text: It has salt, iron and fibre, which reduces the problem associated with stomach and improves
+      the bowel movement.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    - e4
+    - e5
+    human: null
+  - n: 6
+    text: This natural drink is not only refreshing but also provides a boost of energy due to its iron
+      content.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    - e4
+    - e5
+    human: null
+  - n: 7
+    text: With regular consumption, sattu can also help to strengthen the immune system and provide a
+      sense of well-being.
+    checker: unsupported
+    lines: []
+    human: null
+- part: section-2
+  lines:
+  - line: e1
+    fact: f1
+    quote: 'Not just this, there are many other health benefits of sattu, some of them include: – 1. Improves
+      bowel movement - Consuming sattu on an empty stomach improves the digestive tract. It has salt,
+      iron and fibre, which reduces the problem associated with stomach and improves the bowel movement.'
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e2
+    fact: f2
+    quote: Flushes out toxins - Sattu has detoxifying properties. Consuming it every day keeps you healthy
+      and protects you from several health ailments. 3.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e3
+    fact: f3
+    quote: Helps in weight loss - Sattu reduces bloating, increases metabolism and helps your body burn
+      calories effectively. 5. Increases energy - When consumed on an empty stomach, sattu stimulates
+      the growth of the red blood cells in the body.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e4
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e5
+    fact: f5
+    quote: It is a delicious and healthy drink that is easy to digest.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=It%20is%20a%20delicious,is%20easy%20to%20digest.
+  - line: e6
+    fact: f6
+    quote: The high fiber contained in this food makes it beneficial for health.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=The%20high%20fiber%20contained,it%20beneficial%20for%20health.
+  sentences:
+  - n: 1
+    text: Sattu is an excellent drink for summer due to its cooling properties and high fiber content.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: A chilled glass of sattu sharbat keeps you fresh and hydrated throughout the day.
+    checker: supported
+    lines:
+    - e4
+    human: null
+  - n: 3
+    text: It cools the stomach and prevents indigestion.
+    checker: supported
+    lines:
+    - e4
+    human: null
+  - n: 4
+    text: As a natural coolant, sattu is a popular drink in many Indian households during the summer months.
+    checker: partly
+    lines:
+    - e4
+    human: null
+  - n: 5
+    text: Its high fiber content also helps to regulate bowel movements and maintain a healthy digestive
+      system.
+    checker: supported
+    lines:
+    - e1
+    - e5
+    human: null
+  - n: 6
+    text: This makes sattu an ideal drink for people who suffer from constipation or have sensitive stomachs.
+    checker: partly
+    lines:
+    - e1
+    - e6
+    human: null
+  - n: 7
+    text: In addition, sattu's cooling properties help to reduce body temperature, making it a refreshing
+      drink for hot summer days.
+    checker: partly
+    lines:
+    - e1
+    - e3
+    human: null
+  - n: 8
+    text: Moreover, sattu is easy to digest, making it a great drink for people who want to avoid heavy
+      meals.
+    checker: partly
+    lines:
+    - e1
+    - e5
+    human: null
+  - n: 9
+    text: By incorporating sattu into your summer drink routine, you can enjoy the benefits of this traditional
+      Indian drink while staying cool and refreshed.
+    checker: not_a_fact
+    lines: []
+    human: null
+- part: section-3
+  lines:
+  - line: e1
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e2
+    fact: f6
+    quote: The high fiber contained in this food makes it beneficial for health.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=The%20high%20fiber%20contained,it%20beneficial%20for%20health.
+  - line: e3
+    fact: f7
+    quote: One can enjoy the taste of sattu sharbat at every corner of Bihar.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=One%20can%20enjoy%20the,every%20corner%20of%20Bihar.
+  - line: e4
+    fact: f8
+    quote: FSSAI gazettes stds for rice, cassava, chana sattu, mixed masala, spices Monday, 24 August,
+      2020 Ashwani Maindola, New Delhi The apex food regulator, FSSAI, has issued gazette notification
+      on Food Safety and Standards (Food Products Standards and Food Additives) Third
+    link: https://fssai.gov.in/upload/media/FSSAI_News_Gazette_FNB_25_08_2020.pdf#page=1
+  - line: e5
+    fact: f14
+    quote: Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost
+      energy and aid digestion.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20drinking%20sattu%20sharbat,energy%20and%20aid%20digestion.
+  sentences:
+  - n: 1
+    text: As the temperature rises, our traditional sattu recipes are just what you need to beat the heat.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 2
+    text: Whether you're in the midst of a busy day or winding down after a meal, sattu is the perfect
+      comfort food to turn to.
+    checker: partly
+    lines:
+    - e2
+    human: null
+  - n: 3
+    text: At NisargSattva, we're passionate about sharing the simple, wholesome goodness of sattu with
+      you, and our multigrain sattu is the perfect place to start.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 4
+    text: Try our 5 delicious recipes using NisargSattva Multigrain Sattu to add some variety to your
+      summer meals.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 5
+    text: From a classic sattu with jeera to a refreshing sattu sharbat, we've got you covered.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 6
+    text: 'Here are a few of our favorite recipe ideas to get you started:'
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 7
+    text: Sattu with jeera and lemon
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 8
+    text: Sattu halwa with cardamom and nuts
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 9
+    text: Sattu with dried fruits and honey
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 10
+    text: Sattu pakora with gram flour and spices
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 11
+    text: Sattu sharbat with a hint of saffron
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 12
+    text: These recipes are quick, easy, and packed with nutrients to keep you feeling full and satisfied
+      all summer long.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 13
+    text: So why wait?
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 14
+    text: Get cooking with NisargSattva Multigrain Sattu and make this summer one to remember.
+    checker: not_a_fact
+    lines: []
+    human: null
+- part: section-4
+  lines:
+  - line: e1
+    fact: f6
+    quote: The high fiber contained in this food makes it beneficial for health.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=The%20high%20fiber%20contained,it%20beneficial%20for%20health.
+  - line: e2
+    fact: f8
+    quote: FSSAI gazettes stds for rice, cassava, chana sattu, mixed masala, spices Monday, 24 August,
+      2020 Ashwani Maindola, New Delhi The apex food regulator, FSSAI, has issued gazette notification
+      on Food Safety and Standards (Food Products Standards and Food Additives) Third
+    link: https://fssai.gov.in/upload/media/FSSAI_News_Gazette_FNB_25_08_2020.pdf#page=1
+  - line: e3
+    fact: f9
+    quote: 'Instant Energy: सत्तू, जो मुख्य रूप से भुना हुआ चना या अन्य दालों से तैयार किया जाता है, भारत
+      के पारंपरिक सुपरफूड्स में से एक है।'
+    link: https://hindi.webdunia.com/health-care/sattu-a-boon-for-health-in-summer-126040900005_1.html#:~:text=Instant%20Energy%3A%20%E0%A4%B8%E0%A4%A4%E0%A5%8D%E0%A4%A4%E0%A5%82%2C%20%E0%A4%9C%E0%A5%8B,%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%B8%E0%A5%87%20%E0%A4%8F%E0%A4%95%20%E0%A4%B9%E0%A5%88%E0%A5%A4
+  - line: e4
+    fact: f10
+    quote: यह न केवल पेट को भरा रखने में मदद करता है, बल्कि शरीर को ऊर्जा भी प्रदान करता है।
+    link: https://hindi.webdunia.com/health-care/sattu-a-boon-for-health-in-summer-126040900005_1.html#:~:text=%E0%A4%AF%E0%A4%B9%20%E0%A4%A8%20%E0%A4%95%E0%A5%87%E0%A4%B5%E0%A4%B2%20%E0%A4%AA%E0%A5%87%E0%A4%9F,%E0%A4%AD%E0%A5%80%20%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%A6%E0%A4%BE%E0%A4%A8%20%E0%A4%95%E0%A4%B0%E0%A4%A4%E0%A4%BE%20%E0%A4%B9%E0%A5%88%E0%A5%A4
+  - line: e5
+    fact: f11
+    quote: गर्मियों में इसे ठंडा पानी या छाछ के साथ पीने से शरीर को ठंडक मिलती है, और सर्दियों में गर्म
+      पानी या दूध में मिलाकर लेने से शरीर में गर्मी बनी रहती है।
+    link: https://hindi.webdunia.com/health-care/sattu-a-boon-for-health-in-summer-126040900005_1.html#:~:text=%E0%A4%97%E0%A4%B0%E0%A5%8D%E0%A4%AE%E0%A4%BF%E0%A4%AF%E0%A5%8B%E0%A4%82%20%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%87%E0%A4%B8%E0%A5%87%20%E0%A4%A0%E0%A4%82%E0%A4%A1%E0%A4%BE,%E0%A4%97%E0%A4%B0%E0%A5%8D%E0%A4%AE%E0%A5%80%20%E0%A4%AC%E0%A4%A8%E0%A5%80%20%E0%A4%B0%E0%A4%B9%E0%A4%A4%E0%A5%80%20%E0%A4%B9%E0%A5%88%E0%A5%A4
+  - line: e6
+    fact: f12
+    quote: Stick to 1-2 tablespoons per day.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Stick%20to%201%2D2%20tablespoons%20per%20day.
+  - line: e7
+    fact: f13
+    quote: Yes, since it is rich in protein and dietary fiber, it can help aid weight loss when paired
+      with a healthy diet and an active lifestyle.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20since%20it%20is,and%20an%20active%20lifestyle.
+  - line: e8
+    fact: f14
+    quote: Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost
+      energy and aid digestion.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20drinking%20sattu%20sharbat,energy%20and%20aid%20digestion.
+  sentences:
+  - n: 1
+    text: Sattu is a traditional Indian food made from boiled and dried split chickpeas or other lentils.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: It's often referred to as a superfood due to its high nutritional value.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 3
+    text: The FSSAI has also standardized the standards for sattu, which is good news for those who want
+      to include this food in their diet.
+    checker: supported
+    lines:
+    - e2
+    - e3
+    human: null
+  - n: 4
+    text: Sattu is a nutrient-rich food that provides a good amount of protein, dietary fiber, and other
+      essential nutrients.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 5
+    text: It's an excellent source of protein, which is essential for building and repairing muscles.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 6
+    text: A serving size of sattu is typically 1-2 tablespoons per day.
+    checker: supported
+    lines:
+    - e6
+    human: null
+  - n: 7
+    text: Drinking sattu sharbat on an empty stomach in the morning is a common practice to boost energy
+      and aid digestion.
+    checker: supported
+    lines:
+    - e8
+    human: null
+  - n: 8
+    text: When it comes to weight loss, sattu can be a helpful addition to a healthy diet and active lifestyle.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 9
+    text: The fiber and protein in sattu can help keep you feeling full and satisfied, making it easier
+      to stick to a healthy diet.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 10
+    text: However, it's essential to consume sattu in moderation and as part of a balanced diet.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 11
+    text: Sattu is also known for its ability to provide a natural energy boost.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 12
+    text: Drinking sattu sharbat with cold water or buttermilk can help provide a cooling sensation on
+      a hot summer day.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 13
+    text: In the winter, sattu can be mixed with warm milk or tea to provide a soothing and warming drink.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 14
+    text: The nutritional benefits of sattu are numerous, making it a great addition to a healthy diet.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 15
+    text: It's a good source of essential nutrients like iron, calcium, and potassium.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 16
+    text: The fiber in sattu can also help promote digestive health.
+    checker: supported
+    lines:
+    - e1
+    - e4
+    human: null
+  - n: 17
+    text: Overall, sattu is a nutritious food that can provide a range of health benefits when consumed
+      as part of a balanced diet.
+    checker: unsupported
+    lines: []
+    human: null
+- part: section-5
+  lines:
+  - line: e1
+    fact: f1
+    quote: 'Not just this, there are many other health benefits of sattu, some of them include: – 1. Improves
+      bowel movement - Consuming sattu on an empty stomach improves the digestive tract. It has salt,
+      iron and fibre, which reduces the problem associated with stomach and improves the bowel movement.'
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e2
+    fact: f3
+    quote: Helps in weight loss - Sattu reduces bloating, increases metabolism and helps your body burn
+      calories effectively. 5. Increases energy - When consumed on an empty stomach, sattu stimulates
+      the growth of the red blood cells in the body.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e3
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e4
+    fact: f15
+    quote: 1⁄4 – 1⁄2 tsp Kala Salt / Black Salt
+    link: https://www.easyfoodsmith.com/savoury-sattu-drink/#:~:text=1%E2%81%844%20%E2%80%93%201%E2%81%842%20tsp,Salt%20%2F%20Black%20Salt
+  - line: e5
+    fact: f16
+    quote: 1⁄2 tsp Bhuna Jeera / Roasted Powdered Cumin Seeds
+    link: https://www.easyfoodsmith.com/savoury-sattu-drink/#:~:text=1%E2%81%842%20tsp%20Bhuna%20Jeera,Roasted%20Powdered%20Cumin%20Seeds
+  sentences:
+  - n: 1
+    text: As the mercury rises, our taste buds crave something that's both nourishing and satisfying.
+    checker: partly
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 2
+    text: Sattu, a traditional Indian snack made from roasted and ground grains, is the perfect antidote
+      to the heat of summer.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 3
+    text: With its dense, wholesome goodness, sattu is a staple that's been a part of our diet for centuries.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 4
+    text: By incorporating sattu into your summer routine, you can not only quench your hunger but also
+      reap its numerous benefits.
+    checker: partly
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 5
+    text: So, let's get started with some delicious and easy-to-make sattu recipes to beat the summer
+      heat.
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 6
+    text: To get the most out of sattu, it's essential to consume it in moderation.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 7
+    text: Aim for a daily consumption of about 1-2 tablespoons, divided into 2-3 portions.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 8
+    text: When consuming sattu, make sure to do so on an empty stomach, preferably after a light meal
+      or a few hours after breakfast.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 9
+    text: This will help your body absorb the nutrients and energy from sattu more efficiently.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+  - n: 10
+    text: Additionally, mix a pinch of Kala Salt and a half teaspoon of Bhuna Jeera into your sattu for
+      an extra boost of flavor and nutrition.
+    checker: partly
+    lines:
+    - e4
+    - e5
+    human: null
+  - n: 11
+    text: By following these simple tips, you can enjoy the benefits of sattu while staying hydrated and
+      satisfied throughout the day.
+    checker: supported
+    lines:
+    - e1
+    - e2
+    - e3
+    human: null
+- part: faq-1
+  lines:
+  - line: e1
+    fact: f2
+    quote: Flushes out toxins - Sattu has detoxifying properties. Consuming it every day keeps you healthy
+      and protects you from several health ailments. 3.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=16
+  - line: e2
+    fact: f3
+    quote: Helps in weight loss - Sattu reduces bloating, increases metabolism and helps your body burn
+      calories effectively. 5. Increases energy - When consumed on an empty stomach, sattu stimulates
+      the growth of the red blood cells in the body.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  - line: e3
+    fact: f6
+    quote: The high fiber contained in this food makes it beneficial for health.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=The%20high%20fiber%20contained,it%20beneficial%20for%20health.
+  - line: e4
+    fact: f13
+    quote: Yes, since it is rich in protein and dietary fiber, it can help aid weight loss when paired
+      with a healthy diet and an active lifestyle.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20since%20it%20is,and%20an%20active%20lifestyle.
+  - line: e5
+    fact: f14
+    quote: Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost
+      energy and aid digestion.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20drinking%20sattu%20sharbat,energy%20and%20aid%20digestion.
+  sentences:
+  - n: 1
+    text: Sattu is indeed good for weight loss, as it helps reduce bloating, increases metabolism, and
+      aids in burning calories effectively.
+    checker: supported
+    lines:
+    - e2
+    - e3
+    - e4
+    human: null
+  - n: 2
+    text: Consuming sattu on an empty stomach also stimulates the growth of red blood cells, increasing
+      energy levels.
+    checker: partly
+    lines:
+    - e2
+    - e5
+    human: null
+  - n: 3
+    text: A healthy diet and regular physical activity paired with sattu can make a significant difference
+      in weight loss.
+    checker: supported
+    lines:
+    - e4
+    human: null
+  - n: 4
+    text: Additionally, sattu's high protein and dietary fiber content helps keep you feeling full for
+      longer, reducing the likelihood of overeating.
+    checker: unsupported
+    lines: []
+    human: null
+- part: faq-2
+  lines:
+  - line: e1
+    fact: f14
+    quote: Yes, drinking sattu sharbat on an empty stomach in the morning is a common practice to boost
+      energy and aid digestion.
+    link: https://www.1mg.com/articles/beat-the-heat-with-sattu-benefits-easy-ways-to-add-it-your-diet/#:~:text=Yes%2C%20drinking%20sattu%20sharbat,energy%20and%20aid%20digestion.
+  sentences:
+  - n: 1
+    text: To make sattu powder at home, you'll need to dry and grind roasted gram flour into a fine powder.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: You can help the process by drying the roasted gram flour in the sun or using a low-temperature
+      oven, as over-drying can make the powder bitter.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 3
+    text: Once the flour is dry and crumbly, simply grind it into a fine powder using a spice grinder
+      or mortar and pestle.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 4
+    text: The resulting powder is a concentrated form of sattu that can be easily stored and used in recipes.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 5
+    text: '[The drying process can be speeded up by using a dehydrator, but be sure to check the manufacturer''s
+      instructions for temperature guidelines to avoid burning the flour.]'
+    checker: unsupported
+    lines: []
+    human: null
+- part: faq-3
+  lines:
+  - line: e1
+    fact: f4
+    quote: Acts as coolant - Sattu keeps your body hydrated and helps you beat the summer heat. A chilled
+      glass of sattu sharbat keeps you fresh and hydrated throughout the day. It cools the stomach and
+      prevents indigestion.
+    link: https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf#page=17
+  sentences:
+  - n: 1
+    text: Yes, sattu can be eaten quickly, but it's best consumed when you have a bit of time to digest.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: Having a glass of jeera sharbat alongside sattu helps, as the cooling effect of the sharbat
+      reduces the heat from the sattu, making it easier to digest.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 3
+    text: A small amount of sattu with some jeera powder and a squeeze of lemon juice, mixed with lukewarm
+      water, can be a quick and refreshing summer snack.
+    checker: unsupported
+    lines: []
+    human: null
+- part: closing
+  lines:
+  - line: e1
+    fact: f7
+    quote: One can enjoy the taste of sattu sharbat at every corner of Bihar.
+    link: https://tourism.bihar.gov.in/en/experiences/food-and-cuisine/main-course/sattu-sharbat#:~:text=One%20can%20enjoy%20the,every%20corner%20of%20Bihar.
+  sentences:
+  - n: 1
+    text: As the days get longer and warmer, our kitchens tend to get busier too.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 2
+    text: With the perfect blend of traditional taste and convenience, sattu is a perfect solution for
+      our summers.
+    checker: partly
+    lines:
+    - e1
+    human: null
+  - n: 3
+    text: Whether you're a busy city dweller or a home cook looking for a quick and filling meal, sattu
+      has been a staple in many Indian households for years.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 4
+    text: Its rich, nutty flavor and comforting aroma make it a perfect addition to any meal.
+    checker: unsupported
+    lines: []
+    human: null
+  - n: 5
+    text: You can enjoy sattu with a warm cup of jeera tea, or as a snack with some crispy puris.
+    checker: not_a_fact
+    lines: []
+    human: null
+  - n: 6
+    text: With its simplicity, sattu is a great option for a quick and satisfying meal.
+    checker: partly
+    lines:
+    - e1
+    human: null

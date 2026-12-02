@@ -348,8 +348,10 @@ FILLER = "Stir it into cold water and drink it slowly in the afternoon."  # 12 w
 
 def model(body: dict) -> str:
     """A writer that cites each fact it's given, then fills to half its share the first time
-    and to its share when asked again."""
+    and to its share when asked again; the draft stage's fact-checker is fakes.checker."""
     messages = body["messages"]
+    if body.get("gateway", {}).get("feature") == "checker":
+        return fakes.checker(body)
     assert messages[0]["content"] == writer.WRITE_SYSTEM
     user = messages[1]["content"]
     target = int(re.search(r"About (\d+) words", user).group(1))  # type: ignore[union-attr]
@@ -362,11 +364,13 @@ def model(body: dict) -> str:
     return "\n\n".join(paragraphs)
 
 
-async def _at_draft(conn: psycopg.AsyncConnection) -> int:
-    post_id = await jobs.create(
-        conn, brand="acme", topic="Sattu for summer: benefits and 5 recipes", language="en",
-        target_words=1500,
-    )  # fmt: skip
+async def _at_draft(conn: psycopg.AsyncConnection, post_id: int | None = None) -> int:
+    """A post (POST_ID, or a new one) at the draft stage, its brief and outline done."""
+    if post_id is None:
+        post_id = await jobs.create(
+            conn, brand="acme", topic="Sattu for summer: benefits and 5 recipes", language="en",
+            target_words=1500,
+        )  # fmt: skip
     made = _outline()
     rows = [
         ("research", fakes.brief().model_dump(mode="json")),
@@ -399,12 +403,19 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
 
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("score", "queued")
-    d = await writer.current(conn, post_id)
+    checked = await pipeline.drafted(conn, post_id)
+    d = checked.draft
     # Every part half its share at first: the post was half its length, so the parts furthest
     # short were asked again, and the post landed within 10%.
     assert abs(d.words - 1500) <= 150
     again = [p.key for p in d.parts if p.asked_again]
+    checks = [r for r in requests if r["gateway"]["feature"] == "checker"]
+    requests = [r for r in requests if r["gateway"]["feature"] == "writer"]
     assert again and len(requests) == 11 + len(again)
+    # Then the fact-checker, once per part: the writer's sentences copy their quotes, so every
+    # cited one is supported; the filler isn't a fact.
+    assert len(checks) == 11
+    assert {c.verdict for c in checked.fact_check.checks} == {"supported", "not_a_fact"}
     assert all(p.cited == p.planned for p in d.parts)
     assert not [i for i in d.issues if i.kind in ("number", "figure", "script")]
     first = requests[0]
@@ -413,7 +424,8 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
     asked = requests[11]["messages"]
     assert asked[2]["role"] == "assistant" and asked[3]["content"].startswith("That is ")
     cur = await conn.execute(
-        "SELECT step, prompt, prompt_version FROM model_calls WHERE post_id = %s ORDER BY call_id",
+        "SELECT step, prompt, prompt_version FROM model_calls WHERE post_id = %s"
+        " AND prompt = 'write' ORDER BY call_id",
         (post_id,),
     )
     calls = await cur.fetchall()
@@ -423,6 +435,8 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
     assert await cli._draft(conn, post_id, as_markdown=False, with_sources=False) == 0
     out = capsys.readouterr().out
     assert f"words:   {d.words} of 1500 (1350-1650)" in out
+    assert "supported (100%; the spec's target 95%)" in out
+    assert "(not independent of the writer)" in out  # the fake answers as one model
     assert await cli._draft(conn, post_id, as_markdown=False, with_sources=True) == 0
     out = capsys.readouterr().out
     assert 'f3 [site1.test, tier 1] "Sattu gives 20.6 g of protein per 100 g."' in out

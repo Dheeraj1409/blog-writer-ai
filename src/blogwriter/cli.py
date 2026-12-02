@@ -14,8 +14,10 @@ blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
-blogwriter post draft   a post's draft: words, citations, gaps, issues (--markdown: the post,
-                        --sources: each cited sentence with its quotes)
+blogwriter post draft   a post's draft: words, citations, gaps, issues, its fact check
+                        (--markdown: the post, --sources: each cited sentence with its quotes)
+blogwriter post factcheck  each factual sentence's verdict and the lines behind it (--all: the
+                        sentences that aren't facts too, --yaml: a file to spot-check by hand)
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
@@ -25,6 +27,8 @@ blogwriter eval check   check the test sets: the topics, and the labels in the r
 blogwriter eval topics  queue the topics as an eval run's posts (the worker runs them)
 blogwriter eval score   score an eval run's posts and save the run in evals/runs/
 blogwriter eval claims  run a claim-checker on the risky drafts and save the run
+blogwriter eval factcheck  run the fact-checker on its labelled set and save the run
+blogwriter eval spotcheck  score a person's labels on `post factcheck --yaml` files
 blogwriter eval gate    hold the saved runs to evals/gate.yaml (no model, no database)
 blogwriter eval list    the eval runs and their posts' states
 """
@@ -32,6 +36,7 @@ blogwriter eval list    the eval runs and their posts' states
 import argparse
 import asyncio
 import getpass
+import json
 import logging
 import os
 import sys
@@ -43,12 +48,14 @@ from pathlib import Path
 import httpx2 as httpx
 import openai
 import psycopg
+import yaml
 
 from blogwriter import (
     brand,
     crypto,
     db,
     evals,
+    factcheck,
     gate,
     gateway,
     jobs,
@@ -129,6 +136,15 @@ def main() -> None:
     view.add_argument(
         "--sources", action="store_true", help="each cited sentence with the quotes it cites"
     )
+    checked = actions.add_parser(
+        "factcheck", help="a draft's fact check: each sentence's verdict and its lines"
+    )
+    checked.add_argument("post_id", type=int)
+    checked_view = checked.add_mutually_exclusive_group()
+    checked_view.add_argument("--all", action="store_true", help="sentences that aren't facts too")
+    checked_view.add_argument(
+        "--yaml", action="store_true", help="as a file to label by hand (`eval spotcheck`)"
+    )
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
     approval.add_argument("post_id", type=int)
@@ -162,6 +178,17 @@ def main() -> None:
     check_claims = actions.add_parser("claims", help="run a claim-checker on the risky drafts")
     check_claims.add_argument("name", help="the run's name, e.g. claims-rules")
     check_claims.add_argument("--checker", choices=sorted(evals.CHECKERS), default="rules")
+    check_facts = actions.add_parser(
+        "factcheck", help="run the fact-checker on evals/factcheck.yaml and save the run"
+    )
+    check_facts.add_argument("name", help="the run's name, e.g. factcheck-llama32")
+    check_facts.add_argument(
+        "--again", action="store_true", help="re-score the saved run's replies: no model calls"
+    )
+    spot = actions.add_parser(
+        "spotcheck", help="score a person's labels on `post factcheck --yaml` files"
+    )
+    spot.add_argument("files", nargs="+", type=Path, metavar="FILE")
     actions.add_parser("gate", help="hold the saved runs to evals/gate.yaml")
     actions.add_parser("list", help="the eval runs")
 
@@ -403,6 +430,8 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _outline(conn, args.post_id, as_yaml=args.yaml)
         elif args.action == "draft":
             return await _draft(conn, args.post_id, args.markdown, args.sources)
+        elif args.action == "factcheck":
+            return await _factcheck(conn, args.post_id, every=args.all, as_yaml=args.yaml)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -546,7 +575,8 @@ def _print_outline(post_id: int, o: outline.Outline, state: str, b: briefs.Brief
 async def _draft(
     conn: psycopg.AsyncConnection, post_id: int, as_markdown: bool, with_sources: bool
 ) -> int:
-    made = await writer.current(conn, post_id)
+    checked = await pipeline.drafted(conn, post_id)
+    made = checked.draft
     if as_markdown:
         print(made.markdown, end="")
         return 0
@@ -554,11 +584,11 @@ async def _draft(
     if with_sources:
         _print_sources(made, research)
     else:
-        _print_draft(post_id, made)
+        _print_draft(post_id, made, checked.fact_check)
     return 0
 
 
-def _print_draft(post_id: int, d: writer.Draft) -> None:
+def _print_draft(post_id: int, d: writer.Draft, fc: factcheck.Report) -> None:
     low = round(d.target * (1 - writer.LENGTH_TOLERANCE))
     high = round(d.target * (1 + writer.LENGTH_TOLERANCE))
     print(f"draft of post {post_id}: {d.title} ({d.language})")
@@ -581,10 +611,74 @@ def _print_draft(post_id: int, d: writer.Draft) -> None:
             print(f"fixed {p.key}: {repair}")
     for note in d.notes:
         print(f"note  {note}")
+    print(f"\nfact check: {_fact_line(fc)}")
+    for note in fc.notes:
+        print(f"note  {note}")
     print(
         f"\nthe post: blogwriter post draft {post_id} --markdown; each cited sentence with its"
-        f" quotes: blogwriter post draft {post_id} --sources"
+        f" quotes: blogwriter post draft {post_id} --sources; each sentence's verdict:"
+        f" blogwriter post factcheck {post_id}"
     )
+
+
+def _fact_line(fc: factcheck.Report) -> str:
+    n = fc.counts()
+    facts = len(fc.facts)
+    support = f"{fc.support:.0%}" if fc.support is not None else "-"
+    return (
+        f"{facts} factual sentences, {n.get('supported', 0)} supported ({support}; the spec's"
+        f" target 95%), {n.get('partly', 0)} partly, {n.get('unsupported', 0)} not supported,"
+        f" {n.get('unchecked', 0)} unchecked; {n.get('not_a_fact', 0)} not facts,"
+        f" {n.get('gap', 0)} gaps; {sum(c.miscited for c in fc.checks)} miscited,"
+        f" {sum(c.uncited for c in fc.checks)} uncited; by {', '.join(fc.models) or '-'}"
+        + ("" if fc.independent else " (not independent of the writer)")
+    )
+
+
+async def _factcheck(
+    conn: psycopg.AsyncConnection, post_id: int, *, every: bool, as_yaml: bool
+) -> int:
+    fc = (await pipeline.drafted(conn, post_id)).fact_check
+    research = briefs.Brief.model_validate(await outline.output(conn, post_id, "research"))
+    if as_yaml:
+        print(
+            f"# Post {post_id}'s fact check, to label by hand: for each sentence, read its"
+            " part's lines (open the links), then set\n# human: supported, partly,"
+            " unsupported or not_a_fact. Score it: blogwriter eval spotcheck FILE"
+        )
+        print(yaml.safe_dump(factcheck.spotcheck(post_id, fc, research), allow_unicode=True,
+                             sort_keys=False, width=100), end="")  # fmt: skip
+        return 0
+    facts = {f.id: f for f in research.facts}
+    sources = {s.id: s for s in research.sources}
+    marks = {"supported": "ok  ", "partly": "PART", "unsupported": "NO  ", "unchecked": "??  ",
+             "not_a_fact": "-   ", "gap": "GAP "}  # fmt: skip
+    part = None
+    for c in fc.checks:
+        if not every and not c.fact:
+            continue
+        if c.part != part:
+            part = c.part
+            print(f"\n{part} (lines: {', '.join(fc.lines.get(part, [])) or 'none'})")
+        print(f"{marks[c.verdict]} {c.n:>2}. {c.sentence}")
+        flags = [f"cites {', '.join(c.cited)}"] if c.cited else []
+        flags += ["miscited"] if c.miscited else ["uncited"] if c.uncited else []
+        if flags:
+            print(f"         {'; '.join(flags)}")
+        for fact_id in c.evidence:
+            f = facts.get(fact_id)
+            s = sources.get(f.source) if f else None
+            where = f"{writer.host(s.url)}, tier {s.tier}" if s else "?"
+            quote = f.quote[:160] if f else ""
+            print(f'         {fact_id} [{where}] "{quote}"')
+        if c.missing:
+            print(f"         missing: {c.missing}")
+        for note in c.notes:
+            print(f"         code: {note}")
+    print(f"\n{_fact_line(fc)}")
+    for note in fc.notes:
+        print(f"note  {note}")
+    return 0
 
 
 def _print_sources(d: writer.Draft, b: briefs.Brief) -> None:
@@ -701,6 +795,10 @@ async def _eval(settings: Settings, args: argparse.Namespace) -> int:
         return _eval_check()
     if args.action == "claims":
         return await _eval_claims(args.name, args.checker)
+    if args.action == "spotcheck":
+        return _eval_spotcheck(args.files)
+    if args.action == "factcheck":
+        return await _eval_factcheck(settings, args.name, again=args.again)
     if args.action == "gate":
         return _eval_gate()
     async with await db.connect(settings.database_url) as conn:
@@ -751,6 +849,17 @@ def _eval_check() -> int:
         f" {sum(d.reviewed for d in risky.drafts)} reviewed by a person",
     )
     print("     risky by rule: " + ", ".join(f"{r} {n}" for r, n in rules.most_common()))
+    facts = evals.load_factcheck()
+    labels = Counter(s.label for i in facts.items for s in i.sentences)
+    langs = Counter(i.language for i in facts.items)
+    _report(
+        str(evals.FACTCHECK),
+        True,
+        f"{len(facts.items)} parts ({langs['en']} en, {langs['hinglish']} hinglish),"
+        f" {sum(labels.values())} sentences: " + ", ".join(
+            f"{n} {label}" for label, n in labels.most_common()
+        ) + f"; {sum(i.reviewed for i in facts.items)} reviewed by a person",
+    )  # fmt: skip
     for problem in problems:
         print(f"FAIL {problem}", file=sys.stderr)
     return 1 if problems else 0
@@ -787,6 +896,78 @@ async def _eval_claims(name: str, checker: str) -> int:
             print(f"false {item['id'][:3]} u{f['unit']:<2} [{'; '.join(f['reasons'])}] {f['text']}")
     print(f"saved {evals.save(run)}")
     return 0
+
+
+async def _eval_factcheck(settings: Settings, name: str, *, again: bool) -> int:
+    facts = evals.load_factcheck()
+    if again:
+        saved = json.loads((evals.RUNS / f"{name}.json").read_text())
+        run = evals.rescore_factcheck(saved, facts)
+        minutes = saved["summary"].get("minutes", 0.0)
+    else:
+        client = gateway.make_client(settings)
+        model = settings.model_for("checker")
+        async with await db.connect(settings.database_url) as conn:
+            started = time.perf_counter()
+            run = await evals.run_factcheck(conn, client, model, name, facts)
+        minutes = (time.perf_counter() - started) / 60
+    run["summary"]["minutes"] = round(minutes, 1)
+    s = run["summary"]
+    print(f"fact-checker v{factcheck.FACTCHECK_VERSION} ({', '.join(run['models']['checker'])})"
+          f" on {s['sentences']} sentences in {s['items']} parts, {minutes:.1f} min:")  # fmt: skip
+    _print_agreement(s)
+    m = s["model_only"]
+    print(
+        f"  before code's audit: false supported {m['false_supported']}, false failures"
+        f" {m['false_failures']}, pass/fail accuracy {m['pass_fail_accuracy']}; the audit put"
+        f" {s['audit_fixed']} right and {s['audit_broke']} wrong"
+    )
+    for lang, a in s["by_language"].items():
+        print(
+            f"  {lang}: accuracy {a['accuracy']}, pass/fail {a['pass_fail_accuracy']}, false"
+            f" supported {a['false_supported']}, false failures {a['false_failures']}"
+        )
+    for item in run["items"]:
+        for w in item["wrong"]:
+            said = f" (said {w['said']})" if w["said"] else ""
+            print(f"wrong {item['id']:<15} {w['n']}. {w['label']:<11} -> {w['got']}{said}:"
+                  f" {w['text'][:80]}")  # fmt: skip
+    print(f"saved {evals.save(run)}")
+    return 0
+
+
+def _print_agreement(a: dict) -> None:
+    print(f"  accuracy {a['accuracy']} (4 verdicts); pass/fail accuracy {a['pass_fail_accuracy']}")
+    print(
+        f"  false supported {a['false_supported']} (failing sentences passed), false failures"
+        f" {a['false_failures']}; supported precision {a['supported_precision']}"
+    )
+    print(
+        f"  facts called not a fact {a['facts_called_not_a_fact']}, not facts called facts"
+        f" {a['not_a_fact_called_fact']}, unchecked {a['unchecked']}"
+    )
+    print(
+        f"  support share: {a['support_by_label']} by the labels,"
+        f" {a['support_by_checker']} by the checker"
+    )
+    print("  labels -> verdicts: " + "; ".join(
+        f"{label}: " + ", ".join(f"{got} {n}" for got, n in row.items())
+        for label, row in a["confusion"].items()
+    ))  # fmt: skip
+
+
+def _eval_spotcheck(files: list[Path]) -> int:
+    loaded = [yaml.safe_load(f.read_text()) for f in files]
+    pairs, problems = factcheck.spotcheck_pairs(loaded)
+    for problem in problems:
+        print(f"FAIL {problem}", file=sys.stderr)
+    if not pairs:
+        print("no sentences labelled yet: set `human` on each sentence")
+        return 1
+    posts = ", ".join(str(f.get("post")) for f in loaded)
+    print(f"a person's labels on {len(pairs)} sentences of posts {posts}, against the checker's:")
+    _print_agreement(factcheck.agreement(pairs))
+    return 1 if problems else 0
 
 
 def _print_topics_run(run: dict) -> None:
@@ -840,6 +1021,12 @@ def _print_topics_run(run: dict) -> None:
         )
         print("  checks: " + ", ".join(f"{c} {v}" for c, v in d["checks"].items()))
         print("  issues: " + (", ".join(f"{k} {n}" for k, n in d["issues"].items()) or "none"))
+        fc = d["fact_check"]
+        print(
+            f"  fact check: {fc['support']} of {fc['facts']} factual sentences supported (target"
+            f" 0.95); {fc['failing']} failing, {fc['miscited']} miscited, {fc['uncited']}"
+            f" uncited; {fc['independent']} of {d['drafts']} checked by another model"
+        )
         print(
             f"  time: {d['minutes_median']} min a draft (median), {d['model_minutes_median']}"
             f" min of it model time; {d['calls']} calls, {d['failed_calls']} failed;"
@@ -868,7 +1055,8 @@ def _print_topics_run(run: dict) -> None:
                 failed = [c for c, ok in d["checks"].items() if not ok]
                 print(
                     f"  {'':<16} draft {d['passed']}/{len(d['checks'])}, {d['words']} of"
-                    f" {d['target']} words, {d['gaps']} gaps, {d['minutes']} min"
+                    f" {d['target']} words, {d['gaps']} gaps, {d['minutes']} min;"
+                    f" {d['fact_check']['support']} supported"
                     + (f"; fails {', '.join(failed)}" if failed else "")
                 )
 

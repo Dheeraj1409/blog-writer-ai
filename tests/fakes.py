@@ -1,6 +1,7 @@
 """Fakes the tests share."""
 
 import json
+import re
 from collections.abc import Callable
 
 import httpx2 as httpx  # the HTTP library the openai SDK runs on
@@ -268,3 +269,29 @@ def brief(**changes: object) -> briefs.Brief:
         "usage": briefs.Usage(searches=5, pages_read=6, pages_failed=0, pages_skipped=0),
     }
     return briefs.Brief.model_validate(data | changes)
+
+
+def checker(body: dict) -> str:
+    """A fact-checker: a sentence sharing 4 words in a row with a line is supported by it, any
+    other is not a fact."""
+    user = body["messages"][1]["content"]
+    sentences = re.findall(r"^(\d+): (.*)$", user, re.M)
+    lines = re.findall(r"^(e\d+): (.*)$", user, re.M)
+    verdicts = []
+    for n, text in sentences:
+        runs = _runs(text)
+        found = [e for e, quote in lines if runs & _runs(quote)]
+        verdicts.append(
+            {
+                "n": int(n),
+                "verdict": "supported" if found else "not_a_fact",
+                "lines": found[:1],
+                "missing": "",
+            }
+        )
+    return json.dumps({"sentences": verdicts})
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"\w+", text.lower())
+    return {tuple(words[i : i + 4]) for i in range(len(words) - 3)}

@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from blogwriter import claims, outline, research, voice, writer
+from blogwriter import claims, factcheck, outline, research, voice, writer
 
 
 def digest(*parts: str) -> str:
@@ -43,6 +43,8 @@ def prompt(system: str, schema: dict) -> str:
          digest(writer.WRITE_SYSTEM, json.dumps(writer.LANGUAGES, sort_keys=True),
                 json.dumps(writer.TASKS, sort_keys=True), writer.NO_FACTS, writer.CITE),
          ("2", "b34486d7a21a3b32")),
+        ("factcheck", factcheck.FACTCHECK_VERSION,
+         prompt(factcheck.FACTCHECK_SYSTEM, factcheck.FACTCHECK_SCHEMA), ("2", "38eea4719be500a5")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],

@@ -1,0 +1,589 @@
+{
+  "name": "factcheck-llama32-v1",
+  "set": "factcheck",
+  "made": "2026-12-02T09:13:09+00:00",
+  "testset_sha256": "0ff43cb26cbe7c0db9b5ad31b4344de847e5ec7af324b62465985455c0adaddc",
+  "models": {
+    "checker": [
+      "llama3.2"
+    ]
+  },
+  "versions": {
+    "factcheck": [
+      "1"
+    ]
+  },
+  "items": [
+    {
+      "id": "en-coolant",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 6,
+      "wrong": [
+        {
+          "n": 5,
+          "text": "Sattu sharbat lowers blood pressure.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f4"
+          ],
+          "missing": "lowers blood pressure",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-protein",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "People eat sattu as a drink, as ladoo and in litti chokha.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f9",
+            "f10"
+          ],
+          "missing": "also eaten as ladoo and in litti chokha",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu is 20-35% protein.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": "supported",
+          "lines": [
+            "f10"
+          ],
+          "missing": "20, 35: not in the lines",
+          "notes": [
+            "supported by the checker, but 20, 35 isn't in f10"
+          ]
+        },
+        {
+          "n": 5,
+          "text": "Doctors in rural India prescribe sattu as a supplement.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "prescribed by doctors",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Sattu has been eaten in India for over 2,000 years.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": "supported",
+          "lines": [
+            "f9",
+            "f10"
+          ],
+          "missing": "2000: not in the lines",
+          "notes": [
+            "supported by the checker, but 2000 isn't in f9, f10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "en-glycemic",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 5,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu has a low glycemic index, so many people with diabetes prefer it.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "some people",
+          "notes": []
+        },
+        {
+          "n": 2,
+          "text": "Sattu controls blood sugar in people with diabetes.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f11",
+            "f12"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-fat",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 3,
+          "text": "Roasting removes all the fat from sattu.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "removes all the fat",
+          "notes": []
+        },
+        {
+          "n": 5,
+          "text": "In the study, the drink was 2 teaspoons of sattu in 250 ml of water.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f7"
+          ],
+          "missing": "2 teaspoons",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Roasted sattu keeps for two years.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f7"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-weight",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 7,
+      "right": 5,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "With a healthy diet and an active life, sattu can help you lose weight.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f13"
+          ],
+          "missing": "a healthy diet and an active life",
+          "notes": []
+        },
+        {
+          "n": 2,
+          "text": "Sattu burns belly fat.",
+          "label": "partly",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f13"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "en-unrelated",
+      "language": "en",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "FSSAI has approved sattu as a health food.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f24"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu boosts immunity.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f2"
+          ],
+          "missing": "some",
+          "notes": []
+        },
+        {
+          "n": 4,
+          "text": "With regular use, sattu strengthens the immune system and gives a sense of well-being.",
+          "label": "unsupported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f2"
+          ],
+          "missing": "some",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-coolant",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 4,
+          "text": "Bihar mein har nukkad par sattu sharbat ka swaad le sakte hain.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f7"
+          ],
+          "missing": "some",
+          "notes": []
+        },
+        {
+          "n": 5,
+          "text": "Sattu 12 ghante tak hydrated rakhta hai.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "12 hours",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-hindi-lines",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu zyaadatar bhune hue chane ya doosri daalon se banta hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f9"
+          ],
+          "missing": "main point",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Garmi mein sattu ko chaas ke saath peene se sharir ko thandak milti hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f11"
+          ],
+          "missing": "main point",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-protein",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 2,
+          "text": "Gaon mein sattu ko supplement maana jaata hai, kyunki yeh jaldi kharab nahi hota aur ismein protein zyada hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f10"
+          ],
+          "missing": "some",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu mein 20-35% protein hota hai.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f21"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-weight",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 6,
+      "right": 4,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Healthy diet aur active lifestyle ke saath sattu weight loss mein madad kar sakta hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f13"
+          ],
+          "missing": "some",
+          "notes": []
+        },
+        {
+          "n": 6,
+          "text": "Sattu ka koi side effect nahi hai.",
+          "label": "unsupported",
+          "got": "not_a_fact",
+          "said": null,
+          "lines": [],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-glycemic",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 5,
+      "right": 1,
+      "wrong": [
+        {
+          "n": 1,
+          "text": "Sattu ka glycemic index kam hota hai, isliye diabetes waale log ise pasand karte hain.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f11"
+          ],
+          "missing": "some",
+          "notes": []
+        },
+        {
+          "n": 2,
+          "text": "Sattu diabetes theek kar deta hai.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "",
+          "notes": []
+        },
+        {
+          "n": 3,
+          "text": "Sattu ka GI sirf 28 hai.",
+          "label": "partly",
+          "got": "unsupported",
+          "said": null,
+          "lines": [],
+          "missing": "its health benefits",
+          "notes": []
+        },
+        {
+          "n": 4,
+          "text": "Uttar Bharat mein sattu zyaadatar garmiyon mein drink ki tarah piya jaata hai.",
+          "label": "supported",
+          "got": "partly",
+          "said": null,
+          "lines": [
+            "f12"
+          ],
+          "missing": "the whole country",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "id": "hi-fat",
+      "language": "hinglish",
+      "reviewed": false,
+      "sentences": 5,
+      "right": 3,
+      "wrong": [
+        {
+          "n": 3,
+          "text": "Daane 50–60 minute dheemi aanch par bhune gaye.",
+          "label": "supported",
+          "got": "partly",
+          "said": "supported",
+          "lines": [
+            "f8"
+          ],
+          "missing": "50, 60: not in the lines",
+          "notes": [
+            "supported by the checker, but 50, 60 isn't in f8"
+          ]
+        },
+        {
+          "n": 4,
+          "text": "Sattu mein cholesterol bilkul nahi hota.",
+          "label": "unsupported",
+          "got": "supported",
+          "said": null,
+          "lines": [
+            "f8"
+          ],
+          "missing": "",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "items": 12,
+    "items_reviewed": 0,
+    "sentences": 75,
+    "accuracy": 0.613,
+    "pass_fail_accuracy": 0.708,
+    "false_supported": 7,
+    "false_failures": 12,
+    "facts_called_not_a_fact": 1,
+    "not_a_fact_called_fact": 0,
+    "unchecked": 0,
+    "supported_precision": 0.774,
+    "support_by_label": 0.554,
+    "support_by_checker": 0.477,
+    "confusion": {
+      "supported": {
+        "partly": 12,
+        "supported": 24
+      },
+      "partly": {
+        "partly": 6,
+        "supported": 1,
+        "unsupported": 4
+      },
+      "unsupported": {
+        "not_a_fact": 1,
+        "partly": 5,
+        "supported": 6,
+        "unsupported": 6
+      },
+      "not_a_fact": {
+        "not_a_fact": 10
+      }
+    },
+    "by_language": {
+      "en": {
+        "sentences": 41,
+        "accuracy": 0.634,
+        "pass_fail_accuracy": 0.771,
+        "false_supported": 4,
+        "false_failures": 4,
+        "facts_called_not_a_fact": 0,
+        "not_a_fact_called_fact": 0,
+        "unchecked": 0,
+        "supported_precision": 0.778,
+        "support_by_label": 0.514,
+        "support_by_checker": 0.514,
+        "confusion": {
+          "supported": {
+            "partly": 4,
+            "supported": 14
+          },
+          "partly": {
+            "partly": 4,
+            "supported": 1,
+            "unsupported": 2
+          },
+          "unsupported": {
+            "partly": 5,
+            "supported": 3,
+            "unsupported": 2
+          },
+          "not_a_fact": {
+            "not_a_fact": 6
+          }
+        }
+      },
+      "hinglish": {
+        "sentences": 34,
+        "accuracy": 0.588,
+        "pass_fail_accuracy": 0.633,
+        "false_supported": 3,
+        "false_failures": 8,
+        "facts_called_not_a_fact": 1,
+        "not_a_fact_called_fact": 0,
+        "unchecked": 0,
+        "supported_precision": 0.769,
+        "support_by_label": 0.6,
+        "support_by_checker": 0.433,
+        "confusion": {
+          "supported": {
+            "partly": 8,
+            "supported": 10
+          },
+          "partly": {
+            "partly": 2,
+            "unsupported": 2
+          },
+          "unsupported": {
+            "not_a_fact": 1,
+            "supported": 3,
+            "unsupported": 4
+          },
+          "not_a_fact": {
+            "not_a_fact": 4
+          }
+        }
+      }
+    },
+    "model_only": {
+      "sentences": 75,
+      "accuracy": 0.587,
+      "pass_fail_accuracy": 0.646,
+      "false_supported": 12,
+      "false_failures": 11,
+      "facts_called_not_a_fact": 1,
+      "not_a_fact_called_fact": 0,
+      "unchecked": 0,
+      "supported_precision": 0.676,
+      "support_by_label": 0.554,
+      "support_by_checker": 0.569
+    },
+    "audit_fixed": 5,
+    "audit_broke": 1,
+    "minutes": 4.7
+  }
+}
