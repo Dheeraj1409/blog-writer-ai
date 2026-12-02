@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from blogwriter import claims, outline, research, voice
+from blogwriter import claims, outline, research, voice, writer
 
 
 def digest(*parts: str) -> str:
@@ -38,6 +38,11 @@ def prompt(system: str, schema: dict) -> str:
          ("1", "dc0c95b98e3fa68e")),
         ("outline", outline.OUTLINE_VERSION,
          prompt(outline.OUTLINE_SYSTEM, outline.OUTLINE_SCHEMA), ("1", "0bc7c15ee61bff27")),
+        # The writer replies in prose: its task lines and languages are pinned with its system.
+        ("write", writer.WRITE_VERSION,
+         digest(writer.WRITE_SYSTEM, json.dumps(writer.LANGUAGES, sort_keys=True),
+                json.dumps(writer.TASKS, sort_keys=True), writer.NO_FACTS, writer.CITE),
+         ("2", "b34486d7a21a3b32")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],

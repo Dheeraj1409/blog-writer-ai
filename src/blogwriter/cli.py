@@ -14,6 +14,8 @@ blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
+blogwriter post draft   a post's draft: words, citations, gaps, issues (--markdown: the post,
+                        --sources: each cited sentence with its quotes)
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
@@ -55,6 +57,7 @@ from blogwriter import (
     search,
     web,
     worker,
+    writer,
 )
 from blogwriter import brief as briefs
 from blogwriter.config import ROLES, Settings, get_settings
@@ -117,6 +120,14 @@ def main() -> None:
     planned.add_argument("post_id", type=int)
     planned.add_argument(
         "--yaml", action="store_true", help="as a YAML file to edit and approve with --outline"
+    )
+
+    drafted = actions.add_parser("draft", help="a post's draft, its checks and its sources")
+    drafted.add_argument("post_id", type=int)
+    view = drafted.add_mutually_exclusive_group()
+    view.add_argument("--markdown", action="store_true", help="the post as Markdown, nothing else")
+    view.add_argument(
+        "--sources", action="store_true", help="each cited sentence with the quotes it cites"
     )
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
@@ -390,6 +401,8 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _brief(conn, args.post_id, as_json=args.json)
         elif args.action == "outline":
             return await _outline(conn, args.post_id, as_yaml=args.yaml)
+        elif args.action == "draft":
+            return await _draft(conn, args.post_id, args.markdown, args.sources)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -528,6 +541,72 @@ def _print_outline(post_id: int, o: outline.Outline, state: str, b: briefs.Brief
             f" {post_id} --yaml > outline.yaml, then blogwriter approve {post_id} --outline"
             " outline.yaml"
         )
+
+
+async def _draft(
+    conn: psycopg.AsyncConnection, post_id: int, as_markdown: bool, with_sources: bool
+) -> int:
+    made = await writer.current(conn, post_id)
+    if as_markdown:
+        print(made.markdown, end="")
+        return 0
+    research = briefs.Brief.model_validate(await outline.output(conn, post_id, "research"))
+    if with_sources:
+        _print_sources(made, research)
+    else:
+        _print_draft(post_id, made)
+    return 0
+
+
+def _print_draft(post_id: int, d: writer.Draft) -> None:
+    low = round(d.target * (1 - writer.LENGTH_TOLERANCE))
+    high = round(d.target * (1 + writer.LENGTH_TOLERANCE))
+    print(f"draft of post {post_id}: {d.title} ({d.language})")
+    print(f"words:   {d.words} of {d.target} ({low}-{high})")
+    print(f"sources: {len(d.sources)} cited; gaps: {len(d.gaps)}; issues: {len(d.issues)}")
+    print(f"\n{'part':<12} {'words':>11}  cited")
+    for p in d.parts:
+        again = " (asked again)" if p.asked_again else ""
+        cited = ", ".join(p.cited) or "-"
+        planned = f" of {', '.join(p.planned)}" if p.planned else ""
+        print(f"{p.key:<12} {p.words:>5}/{p.target:<5}  {cited}{planned}{again}")
+    if d.issues:
+        print()
+    for i in d.issues:
+        print(f"issue {i.kind:<7} {i.part:<11} {i.detail}")
+        if i.sentence:
+            print(f"      {'':<7} {'':<11} {i.sentence[:110]!r}")
+    for p in d.parts:
+        for repair in p.repairs:
+            print(f"fixed {p.key}: {repair}")
+    for note in d.notes:
+        print(f"note  {note}")
+    print(
+        f"\nthe post: blogwriter post draft {post_id} --markdown; each cited sentence with its"
+        f" quotes: blogwriter post draft {post_id} --sources"
+    )
+
+
+def _print_sources(d: writer.Draft, b: briefs.Brief) -> None:
+    """Which source supports which sentence: the spec's tracing requirement, for the person."""
+    facts = {f.id: f for f in b.facts}
+    sources = {s.id: s for s in b.sources}
+    for p in d.parts:
+        cited = [(s, ids) for s, ids, _ in writer.sentences(p.text) if ids]
+        if not cited:
+            continue
+        print(f"{p.key}{f': {p.heading}' if p.heading else ''}")
+        for sentence, ids in cited:
+            print(f"  {sentence}")
+            for fact_id in ids:
+                f = facts.get(fact_id)
+                if f is None:
+                    print(f"    {fact_id}: not in the brief")
+                    continue
+                s = sources.get(f.source)
+                where = f"{writer.host(s.url)}, tier {s.tier}" if s else f.source
+                print(f'    {f.id} [{where}] "{f.quote[:200]}"')
+        print()
 
 
 async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
@@ -752,6 +831,20 @@ def _print_topics_run(run: dict) -> None:
             f" min of it model time; {o['calls']} calls, {o['failed_calls']} failed;"
             f" {o['tokens_in']:,} tokens in, {o['tokens_out']:,} out"
         )
+    d = s["draft"]
+    if d["drafts"]:
+        print(
+            f"draft: {d['drafts']} drafts; F4 checklist {d['checklist']}; length"
+            f" {d['length_ratio_median']} of target (median); {d['facts_cited_share']} of"
+            f" planned facts cited; {d['gaps']} gaps"
+        )
+        print("  checks: " + ", ".join(f"{c} {v}" for c, v in d["checks"].items()))
+        print("  issues: " + (", ".join(f"{k} {n}" for k, n in d["issues"].items()) or "none"))
+        print(
+            f"  time: {d['minutes_median']} min a draft (median), {d['model_minutes_median']}"
+            f" min of it model time; {d['calls']} calls, {d['failed_calls']} failed;"
+            f" {d['tokens_in']:,} tokens in, {d['tokens_out']:,} out"
+        )
     for item in run["items"]:
         b = item["research"]
         if b is None:
@@ -769,6 +862,13 @@ def _print_topics_run(run: dict) -> None:
                 failed = [c for c, ok in o["checks"].items() if not ok]
                 print(
                     f"  {'':<16} outline {o['passed']}/{len(o['checks'])}, {o['minutes']} min"
+                    + (f"; fails {', '.join(failed)}" if failed else "")
+                )
+            if (d := item.get("draft")) is not None:
+                failed = [c for c, ok in d["checks"].items() if not ok]
+                print(
+                    f"  {'':<16} draft {d['passed']}/{len(d['checks'])}, {d['words']} of"
+                    f" {d['target']} words, {d['gaps']} gaps, {d['minutes']} min"
                     + (f"; fails {', '.join(failed)}" if failed else "")
                 )
 

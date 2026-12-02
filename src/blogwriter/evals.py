@@ -5,9 +5,10 @@ after every prompt or model change (the spec). `queue` makes an eval run: each t
 ordinary post, tagged with the run, that the ordinary worker runs, so an eval measures the
 pipeline as it really runs. An eval post's outline is approved without a person, it's never
 published, and its model calls skip the gateway's cache (jobs.py). `score_topics` then scores
-what each stage made against the spec's rules for it: the brief (F2) and the outline (F3) now,
-the draft, checks and scorecard as those stages are built. A run can start from another run's briefs
-(BASE), so a change to a later stage is measured on the same research, without the web.
+what each stage made against the spec's rules for it: the brief (F2), the outline (F3) and the
+draft (F4) now, the checks and scorecard as those stages are built. A run can start from another
+run's briefs (BASE), so a change to a later stage is measured on the same research, without the
+web.
 
 The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
 them, each labelled in place. A claim-checker sees each draft as units (claims.units) and
@@ -33,7 +34,7 @@ import yaml
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from blogwriter import brand, claims, jobs, outline, research
+from blogwriter import brand, claims, jobs, outline, research, writer
 from blogwriter import brief as briefs
 from blogwriter.claims import Flag, Rule, Unit
 from blogwriter.config import ROLES, Settings
@@ -50,6 +51,7 @@ VERSIONS: dict[str, str] = {
     "research-coverage": research.COVERAGE_VERSION,
     "research-angle": research.ANGLE_VERSION,
     "outline": outline.OUTLINE_VERSION,
+    "write": writer.WRITE_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -554,6 +556,7 @@ async def score_topics(conn: psycopg.AsyncConnection, name: str, topics: TopicSe
                 "error": error,
                 "research": await _research(conn, post_id, research_post),
                 "outline": await _outline(conn, post_id, slug, profile),
+                "draft": await _draft(conn, post_id),
             }
         )
     all_posts = [p[0] for p in posts] + [p[7] for p in posts if p[7] is not None]
@@ -666,6 +669,74 @@ async def _outline(
     return scores | await _stage_calls(conn, post_id, "outline", started, finished)
 
 
+# The draft (F4), as code can check it: the spec's length (the target, within 10%) and its rule
+# that a fact comes only from the brief, as far as words and numbers can show it; the fact- and
+# claim-checkers (Topics 8-9) judge the rest.
+DRAFT_CHECKS = {
+    "length": "the target length, within 10%",
+    "cited": "every part the outline gave facts cites one",
+    "ids": "no citation of a fact the part wasn't given",
+    "links": "no link the model typed",
+    "numbers": "every number in a cited sentence is in the quotes it cites",
+    "figures": "no nutrition figure without a fact cited",
+    "keyword_first": "the main keyword in the first paragraph",
+    "paragraphs": "paragraphs of 3 sentences or fewer, as the model wrote them",
+    "wording": "no claim rule or avoid word fires",
+    "script": "no Devanagari letters",
+    "copied": "no run of 8 words copied from a brand sample, or of 12 from a source",
+}
+
+
+def score_draft(d: writer.Draft) -> dict:
+    kinds = Counter(i.kind for i in d.issues)
+    tolerance = d.target * writer.LENGTH_TOLERANCE
+    planned = {f for p in d.parts for f in p.planned}
+    cited = {f for p in d.parts for f in p.cited}
+    checks = {
+        "length": abs(d.words - d.target) <= tolerance,
+        "cited": all(p.cited for p in d.parts if p.planned),
+        "ids": not any(p.dropped for p in d.parts),
+        "links": not any(p.unlinked for p in d.parts),
+        "numbers": not kinds["number"],
+        "figures": not kinds["figure"],
+        "keyword_first": writer.keyword_first(d),
+        "paragraphs": not any(p.long_paragraphs for p in d.parts),
+        "wording": not kinds["claim"] and not kinds["avoid"],
+        "script": not kinds["script"],
+        "copied": not kinds["copied"],
+    }
+    return {
+        "outline_by": d.outline_by,
+        "words": d.words,
+        "target": d.target,
+        "ratio": round(d.words / d.target, 3) if d.target else None,
+        "parts": len(d.parts),
+        "asked_again": sum(p.asked_again for p in d.parts),
+        "planned_facts": len(planned),
+        "facts_cited": len(cited & planned),
+        "sources_cited": len(d.sources),
+        "gaps": len(d.gaps),
+        "issues": dict(sorted(kinds.items())),
+        "repairs": sum(len(p.repairs) for p in d.parts),
+        "checks": checks,
+        "passed": sum(checks.values()),
+    }
+
+
+async def _draft(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
+    """The draft's scores, and the stage's time and calls."""
+    cur = await conn.execute(
+        "SELECT output, started_at, finished_at FROM stage_runs"
+        " WHERE post_id = %s AND stage = 'draft' AND finished_at IS NOT NULL",
+        (post_id,),
+    )
+    if (row := await cur.fetchone()) is None:
+        return None
+    output, started, finished = row
+    scores = score_draft(writer.Draft.model_validate(output))
+    return scores | await _stage_calls(conn, post_id, "draft", started, finished)
+
+
 async def _stage_calls(
     conn: psycopg.AsyncConnection, post_id: int, stage: str, started: datetime, finished: datetime
 ) -> dict:
@@ -723,7 +794,39 @@ def _summary(items: list[dict]) -> dict:
         lang: _outline_summary([i["outline"] for i in planned if i["language"] == lang])
         for lang in ("en", "hinglish")
     }
+    drafted = [i for i in items if i.get("draft") is not None]
+    out["draft"] = _draft_summary([i["draft"] for i in drafted])
+    out["draft"]["by_language"] = {
+        lang: _draft_summary([i["draft"] for i in drafted if i["language"] == lang])
+        for lang in ("en", "hinglish")
+    }
     return out
+
+
+def _draft_summary(ds: list[dict]) -> dict:
+    if not ds:
+        return {"drafts": 0}
+    kinds: Counter[str] = Counter()
+    for d in ds:
+        kinds.update(d["issues"])
+    return {
+        "drafts": len(ds),
+        # The F4 checklist: the share of its checks a draft passes, on average.
+        "checklist": round(statistics.fmean(d["passed"] / len(DRAFT_CHECKS) for d in ds), 3),
+        "checks": {c: _share(sum(d["checks"][c] for d in ds), len(ds)) for c in DRAFT_CHECKS},
+        "length_ratio_median": statistics.median(d["ratio"] for d in ds if d["ratio"]),
+        "facts_cited_share": _share(
+            sum(d["facts_cited"] for d in ds), sum(d["planned_facts"] for d in ds)
+        ),
+        "gaps": sum(d["gaps"] for d in ds),
+        "issues": dict(sorted(kinds.items())),
+        "minutes_median": round(statistics.median(d["minutes"] for d in ds), 1),
+        "model_minutes_median": round(statistics.median(d["model_minutes"] for d in ds), 1),
+        "calls": sum(d["calls"] for d in ds),
+        "failed_calls": sum(d["failed_calls"] for d in ds),
+        "tokens_in": sum(d["tokens_in"] for d in ds),
+        "tokens_out": sum(d["tokens_out"] for d in ds),
+    }
 
 
 def _outline_summary(os: list[dict]) -> dict:

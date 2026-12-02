@@ -19,8 +19,9 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Research brief: the research agent, facts quoted from the pages it read | Done (below), on llama3.2 until there's a hosted model |
 | Test set and eval harness | Done (below): 20 topics, 20 seeded risky drafts, eval runs, a gate in CI |
 | Outline and its approval | Done (below): the model plans and points at facts, code fixes and reviews, a person approves or edits a file |
-| Writer | Next |
-| Fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
+| Writer | Done (below): a call per part, facts cited by id and linked by code, gaps marked, the length held to 10%; on llama3.2 the F4 checklist is 5 of 11 |
+| Fact and claim checks | Next |
+| Images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -301,13 +302,94 @@ Open:
 - No outline eval run: it needs a full research run first (hosted model and search API key);
   the gate gets the F3 checks with it.
 
+## Draft
+
+The writer (`writer.py`) turns the approved outline (the person's edit if they made one), the
+brief's facts and the brand profile into the post the spec's F4 asks for: in the post's language,
+at the target length within 10%, with inline links to its sources, short paragraphs, and the
+brand's call to action at the end. A fact may appear only if it came from the brief; a fact the
+writer needs and doesn't have is marked as a gap. The fact- and claim-checkers (Topics 8-9) read
+the draft next, inside the same stage.
+
+```mermaid
+flowchart LR
+    O[approved outline] --> P["parts (code):<br/>opening, each section,<br/>each FAQ answer, closing"]
+    P --> W["write (model, a call a part):<br/>its facts' quotes as data,<br/>the outline as a map;<br/>cites [f3], marks [gap: ...]"]
+    W --> C["code: keep only ids it was given,<br/>unlink links it typed,<br/>cut, split, count"]
+    C --> L{"within 10%<br/>of the target?"}
+    L -- no --> A["ask the parts furthest off<br/>once more for their share"] --> R
+    L -- yes --> R["render (code): headings, links<br/>to the quotes, pictures, CTA,<br/>sources; checks: issues, notes"]
+```
+
+```bash
+uv run blogwriter worker --drain                 # after the outline's approval: writes the draft
+uv run blogwriter post draft 4                   # words per part, citations, issues, notes
+uv run blogwriter post draft 4 --markdown > post.md   # the post itself
+uv run blogwriter post draft 4 --sources         # each cited sentence with the quotes it cites
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Calls | One per part: the opening, each section, each FAQ answer, the closing (10-15 for a 1,500-word post). Each gets its own facts only, and the outline as a map of the whole post with its part marked | A whole post is ~2,000 tokens out: with the facts in, it doesn't fit llama3.2's 4,096. A part does (~1,200 in, up to ~1,000 out). A crash costs one part (each is a step), and the checkers' rewrites (Topic 9) can redo one part without touching the rest. The map keeps parts from repeating each other |
+| Parts don't see each other's text | Each part is written from the outline alone | They can then run at once on a hosted model (`WRITER_CALLS_AT_ONCE`; 1 on the local CPU), and a rewrite of one part never changes what another part was asked. The cost is weaker transitions between sections; headings break the flow there anyway |
+| Citations | The model puts the fact's id after the sentence that uses it, `[f3]`; the rule is in the system prompt and again at the end of the user message, after the facts, with the part's own first id as the example. Code turns an id into a link to the page, opened at the quote (a text fragment, or the PDF page), named by the site. An id the part wasn't given is dropped, and the sentence counts as uncited. A link or URL the model typed loses its address; the prompt's facts block copied back into the reply is dropped | The model never types a URL, so it can't invent one or misspell one. A model's id outside its list is a guess, even when the brief has that id: Topic 4 found llama3.2's labels on facts often wrong. With the rule only in the system prompt, llama3.2 cited in 1 part of 10 (below): a small model follows what it read last |
+| Gaps | `[gap: what is missing]`, kept in the draft, shown in bold in the Markdown, listed in the draft's issues | The spec: mark the gap instead of guessing. A gap left in is visible to the person and the checkers; publishing (Topic 12) will refuse a post with one |
+| What code writes | The headings (the approved outline's, word for word), the FAQ and sources headings, a `<!-- picture: ... -->` place after each section with a picture (images fill them in Topic 10), the call to action as a link, and a sources list at the end. Headings or a preamble the model adds are dropped | A person approved those headings; a model rewording them undoes the approval. The call to action and its URL are the brand's, not a model's |
+| Length | Each part is asked for its share of the target (the outline's budget). If the post lands outside 10%, every part more than 10% off its share in that direction is asked once more, with its own count ("That is 81 words; this part needs about 160"); the reply nearer the share is kept. An unfinished last sentence (a reply that hit its token limit) is dropped | Small models under-write: llama3.2 wrote 81 words for a 160-word share. Asking a part again with its own count costs a few calls, once, and touches only the parts that are off. The first version asked only the furthest-off parts until the post would be within 5%; they came back short again, and the post missed 1,350 words by one |
+| Short paragraphs | Code splits a paragraph of more than 3 sentences into even pieces at sentence ends; lists stay as they are | The words don't change, so it can't make a fact wrong. The draft records how many it split: a measure of the prompt, for the evals |
+| Checks code makes | Issues, per sentence: a number in a cited sentence that the cited quotes don't have; a nutrition figure (grams, %, kcal) in a sentence that cites nothing; the claim rules (Topic 5) and the brand's avoid words; Devanagari letters (both languages are written in Latin letters); a run of 8 words copied from a brand sample; gaps. Notes: the length, the main keyword missing from the first paragraph, planned facts not cited | Numbers are where a 3B model invents most, and where an invented one is most believable, next to a real citation: the first real run had "a study by the Food Safety and Standards Authority of India found ... about 20 grams of protein per 100 grams", cited to two quotes with neither number. A word match catches that without a model. Nothing here stops the draft: the checkers judge each sentence next, and the issues go with it |
+| Temperature | 0.7, with a fixed seed | Prose at temperature 0 from a small model loops and repeats. The seed keeps a call reproducible, so the gateway still caches it (it caches a request with a temperature above 0.5 only if it has a seed). Correctness comes from the citations and the checks, not from the temperature |
+| Voice | The voice guide's summary, tone, reader and sentence notes; its dos and don'ts only once a person has reviewed it. No sample of the brand's writing in the prompt | Topic 2's llama3.2 draft of the dos and don'ts lists recipe steps ("roll a small ball of dough") and cooking advice, not style. The first version sent 120 words of a sample as an example of the voice, and llama3.2 copied it into the post word for word: the sample's opening lines in section 1, its ingredient list in the opening. A hosted model may use a sample well; try it again then, with the copy check watching |
+| The model | The `writer` role, its own setting | The checkers and the judge should be a different model from the writer's |
+
+**The writer on llama3.2** (2026-12-02, post 4: "Sattu for summer: benefits and 5 recipes", 1,500
+words, from Topic 6's outline as a person edited it: an opening, 5 sections, 3 FAQ answers, a
+closing):
+
+- First version: 13 calls (10 parts, 3 asked again for length), 5 min 20 s, 13,144 tokens in,
+  2,287 out. 1,349 words: one short of the 10% band. Only 1 part of 10 cited a fact; the others
+  stated the facts (and claims) with no id. It copied the brand sample in the prompt word for word
+  (the sample's opening lines in section 1, its ingredient list in the opening) and, once, the
+  facts block back out of the prompt. The number check caught an invented study: "a study by the
+  Food Safety and Standards Authority of India found that sattu is a significant source of
+  protein, with about 20 grams of protein per 100 grams", cited to two quotes with neither number.
+  2 gaps marked, both reasonable (how much sattu a day; the amounts in the recipes).
+- Changed (prompt v2, and code): the citation rule repeated after the facts with the part's own
+  id; no sample in the prompt; the facts block and fact labels the model copies back dropped; a
+  copy check over the samples and the sources' quotes; the length round asks every part more than
+  10% off its share.
+- Second version: 14 calls (10 parts, 4 asked again: 107 to 150, 93 to 147, 85 to 286, 86 to 107
+  words), 4 min 32 s, 12,326 tokens in, 2,448 out. 1,447 words (96.5% of the target). 8 of 10
+  parts cite, 11 of the 15 planned facts, from 5 sources. The F4 checklist: 5 of 11 (length,
+  links, figures, keyword in the first paragraph, script pass). It fails on: 23 claim-rule hits
+  ("rich in fibre", "boost energy", "helps digestive health", most of them restating the cited
+  facts' own claims: the outline's notes warned of 6 such facts); 4 sentences pasted from source
+  quotes; a citation outside the part's facts (dropped); "divided into 2-3 portions" cited to an
+  ingredient line; paragraphs over 3 sentences as written in 9 of 10 parts (split by code);
+  "superfood". The fixes were rebuilt from the saved replies, with no new calls.
+- What only a model checker or a person can catch: uncited inventions ("strengthen the immune
+  system", "stimulates the growth of red blood cells"); a Hindi quote cited for "it's often
+  referred to as a superfood"; "Can we eat sattu in fast?" (a fast, vrat) answered as "eaten
+  quickly"; the recipe section names 5 recipes and gives none (the brief has no recipe facts).
+  The fact-checker (Topic 8) reads every factual sentence against the part's quotes, cited or not.
+
+Open:
+- Recipes: a recipe section cites no facts (the briefs hold ingredient lines, not recipes), so the
+  writer writes the steps itself, told to state no nutrition figures there. The brand's own
+  recipes (its sample posts) would be a better source than the model's.
+- No "write this part again with a note" for a person yet (the review page, Topic 13).
+- Cited facts' own claims: most claim-rule hits restate a cited quote ("helps in weight loss").
+  Reporting a source's claim with its link is still the brand's claim on its blog; the
+  claim-checker (Topic 9) decides, and the strict reading drops them (open since Topic 5).
+- No draft eval run yet: it needs briefs from a full research run (hosted model and search API).
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
 
 | Set | What it holds | What it measures |
 |---|---|---|
-| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief and the outline now (the F2 and F3 checklists below); the draft, fact support, claims, scorecard, time and cost as those stages are built |
+| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline and the draft now (the F2, F3 and F4 checklists below); fact support, claims, scorecard and cost as those stages are built |
 | `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
 
 ```bash
@@ -330,6 +412,7 @@ uv run blogwriter eval list
 | Labels on the topics | None: what a stage makes is scored against the spec's rules for it | The spec's measures on these topics need no reference answer: share of sentences supported, the SEO checklist, voice, claims, cost, time. A reference post per topic would take days to write and would grade one right answer among many. Labels go where a reference is the only way to know: the risky drafts. A person still spot-checks 5 posts' facts, as the spec says |
 | The F2 checklist | 8 checks a brief passes or fails: 5-10 related keywords, at least 4 questions, at least 3 of the top 5 articles read, 8-15 sources, at least half of them tier 1, facts with every quote checked, at least half the questions answered by a fact, an angle | The spec's numbers where it gives them (keywords, top 5, 8-15 sources); the rest are this project's bar, set before seeing results. A share of checks passed reads like the spec's SEO checklist (target 90%) |
 | The F3 checklist | 10 checks an outline passes or fails: a title and 2 alternatives, the main keyword in the title and in a main heading, a meta description under 155 characters, 3-8 main sections, every main section citing a fact, 4-6 FAQ questions each answered by a fact, a cover and 2-4 pictures, no claim rule or avoid word firing on its text, at least half the brief's sources cited. Also counted: outlines built by code (fallbacks), outlines code repaired, facts cited | The spec's numbers (titles, 155 characters, 4-6 FAQ, 2-4 pictures), F7's keyword checks, which are cheapest to get right in the outline, and this project's bar for the rest. An eval post's outline is the stage's, unedited: the checklist measures the planner, not a person's fixes |
+| The F4 checklist | 11 checks a draft passes or fails: the target length within 10%, every part the outline gave facts citing one, no citation of a fact the part wasn't given, no link the model typed, every number in a cited sentence in the quotes it cites, no nutrition figure without a fact, the main keyword in the first paragraph, paragraphs of 3 sentences or fewer as the model wrote them, no claim rule or avoid word firing, no Devanagari letters, no run of 8 words from a brand sample or 12 from a source's quote. Also counted: the length as a share of the target, planned facts cited, gaps, issues by kind, parts asked again | F4's rules as far as code can check them without a model. Whether each sentence is supported is the fact-checker's measure (Topic 8); gaps are counted, not failed, because marking one is what the spec asks for |
 | Units | A draft is cut into headings, list items and sentences (`claims.units`); a checker answers with unit numbers; each label must wrap exactly one unit, and `eval check` (in CI) holds them to it | The research agent's design again: the model points, code knows the text. Scores are counted per unit, never by fuzzy-matching a model's quote of a sentence |
 | False flags | Counted: safe sentences that look risky are seeded on purpose (the approved claims in their own words, "prevent the filling from spilling", "if you have diabetes, ask your doctor") | A checker that flags every sentence misses nothing. The spec's "0 missed" means something only next to how much it flags |
 | Sentences reviewers could disagree on | Labelled `maybe`, reported, never scored: a study about the food and a disease reported with its source, "cooling", "keeps you full" | A forced call on them would make the score measure the labeller's opinion. Whether a brand may report a study about a disease is the brand's decision to make (open, below) |
@@ -404,10 +487,10 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
@@ -440,9 +523,10 @@ uv run blogwriter brand wordpress nisargsattva --url https://example.com --user 
 uv run blogwriter post new --brand nisargsattva --topic "Sattu for summer: benefits and 5 recipes"
 uv run blogwriter post list
 uv run blogwriter post show 1
-uv run blogwriter worker    # runs the stages that are built: research and the outline
+uv run blogwriter worker    # runs the stages that are built: research, the outline, the writer
 uv run blogwriter post brief 1
 uv run blogwriter post outline 1   # then approve it (as it is, or edited): the Outline section
+uv run blogwriter post draft 1     # once the worker has written it: the Draft section
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42
