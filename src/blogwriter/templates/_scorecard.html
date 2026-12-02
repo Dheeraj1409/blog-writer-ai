@@ -1,0 +1,16 @@
+{% set vm = card.voice %}
+<details class="scorecard" id="scorecard">
+<summary><h3>The scorecard</h3> <span class="small">SEO {{ "%.0f"|format(card.seo * 100) }}%, voice {{ vm.score if vm.score is not none else "unscored" }} of 5, claim safety {{ "pass" if card.claim_safety.passed else "FAIL" }}{% if v.rechecking %}, from before your edit{% endif %}</span></summary>
+<table class="checklist">
+{% for check in card.checks %}
+<tr class="{{ 'pass' if check.passed else 'fail' }}"><td>{{ "pass" if check.passed else "FAIL" }}</td><td>{{ seo[check.name] }}</td><td class="small">{{ check.found }}</td></tr>
+{% endfor %}
+</table>
+<p>Reading: {% if card.reading_grade is not none %}grade {{ card.reading_grade }}, {% endif %}{{ card.sentence_words }} words a sentence.
+Links: {{ card.links.internal }} to the brand's own site, {{ card.links.external }} to {{ card.links.sites|join(", ") or "no other site" }}.</p>
+<p>Voice match: <b>{{ vm.score if vm.score is not none else "unscored" }}</b> of 5 against {{ vm.samples|join(", ") }}, by {{ vm.models|join(", ") or "-" }}{% if not vm.independent %} <span class="small">(the model that wrote it: not independent)</span>{% endif %}.
+{% if vm.post_voice %}The post: {{ vm.post_voice }}.{% endif %} {% if vm.samples_voice %}The samples: {{ vm.samples_voice }}.{% endif %}</p>
+{% if vm.unlike %}<ul class="small">{% for q in vm.unlike %}<li>Unlike the brand: <q>{{ q.quote }}</q> ({{ q.why }})</li>{% endfor %}</ul>{% endif %}
+<p>Claim safety: {{ card.claim_safety.risky }} risky sentences, {{ card.claim_safety.unchecked }} with no verdict from the claim-checker{% if card.claim_safety.elsewhere %}; outside the body: {{ card.claim_safety.elsewhere|join("; ") }}{% endif %}.</p>
+{% if card.notes %}<ul class="small">{% for n in card.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+</details>

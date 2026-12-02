@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "_facts.html" as facts with context %}
+{% set p = v.post %}
+{% block head %}{% if v.busy %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block title %}Post {{ p.post_id }}: {{ p.topic }}{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="/">All posts</a></p>
+<header>
+<h1>{{ p.topic }}</h1>
+<p class="small">Post {{ p.post_id }} · {{ p.brand }} · {{ "Hinglish" if p.language == "hinglish" else "English" }} · {{ p.target_words }} words{% if p.audience %} · for {{ p.audience }}{% endif %}{% if p.eval_run %} · <span class="tag">an eval run's post: never published</span>{% endif %}</p>
+<p class="status state-{{ p.state }}">{{ v.status }}{% if p.attempts and p.state != "waiting" %} (attempt {{ p.attempts }}){% endif %}</p>
+<ol class="stages">
+{% for label, css in v.progress %}<li class="{{ css }}">{{ label }}</li>{% endfor %}
+</ol>
+</header>
+
+{% if message %}<p class="note ok">{{ message }}</p>{% endif %}
+{% for e in errors %}<p class="note error">{{ e }}</p>{% endfor %}
+{% if fixes %}
+<div class="note error">
+<p>The scorecard lists {{ fixes|length }} fixes to make before publishing. Fix them (edit the post below), or approve it as it is with the box ticked: what you approved past is recorded.</p>
+<ul>{% for f in fixes %}<li><b>{{ f.where }}</b>: {{ f.what }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if v.busy %}<p class="note">A worker is on it{% if p.detail %}: {{ p.detail }}{% endif %}. This page reloads every 5 seconds (no worker running? <code>blogwriter worker</code>).</p>{% endif %}
+{% if p.state == "failed" %}
+<div class="note error">
+<p><b>It failed at {{ labels[p.stage] }}.</b> {{ p.error }}</p>
+<form method="post" action="/posts/{{ p.post_id }}/retry"><button>Try again</button></form>
+</div>
+{% endif %}
+
+{% if v.published %}{% include "_published.html" %}{% endif %}
+{% if v.can == "outline" %}{% include "_outline.html" %}{% endif %}
+{% if v.checked %}{% include "_draft.html" %}{% endif %}
+{% if v.plan and v.can != "outline" %}
+<details class="block">
+<summary><h2>The outline</h2> <span class="small">{{ v.plan_state }}</span></summary>
+{% include "_outline.html" %}
+</details>
+{% endif %}
+{% if v.brief %}{% include "_brief.html" %}{% endif %}
+{% endblock %}

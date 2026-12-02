@@ -25,7 +25,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Images | Done (below): a prompt per picture written by code with the brand's style and the rules, options within a per-post budget, sized and saved, alt text and captions checked, the person picks; placeholders until there's an image key |
 | Scorecard | Done (below): 11 SEO checks, the reading level, links, claim safety and the fixes by code; the voice judged against the brand's samples by one call; the final approval refused while fixes before publishing remain. llama3.2 can't grade voice: it ranks 2 of 12 pairs of its test set |
 | WordPress | Done (below): the approved post saved as a draft with its images, terms, featured image, excerpt and SEO fields; never twice, even when a reply is lost; what a failed run uploaded deleted once it fails for good; "Read next" links to the brand's live posts found at scoring; a local WordPress in Docker to try it on |
-| Review page, production, README and demo | To do |
+| Review page | Done (below): the person's side in a browser (a new post, the outline to approve, edit or send back with a note, the draft sentence by sentence beside its sources, pictures to pick, edits checked again, the final approval with its edit effort); no JavaScript, local only, other sites' requests refused |
+| Production, README and demo | To do |
 
 ## How a post moves
 
@@ -33,11 +34,15 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 flowchart LR
     R[research] --> O[outline] --> A1{{approve outline}} --> D[draft:<br/>write, check, rewrite<br/>images alongside]
     D --> S[score] --> A2{{approve final}} --> P[publish:<br/>WordPress draft]
+    A1 -. a note .-> O
+    A2 -. an edit .-> D
 ```
 
 A post is a job in Postgres. It moves through fixed stages in this order; at the two approvals it
-waits for a person (`blogwriter approve`). A worker runs one stage at a time under a lease. Models
-decide things only inside a stage (which pages to read, what to write); the order is code.
+waits for a person (the review page, `blogwriter serve`, or `blogwriter approve`), who may instead
+send it back: the outline to the planner with a note, an edited draft to the checkers. A worker
+runs one stage at a time under a lease. Models decide things only inside a stage (which pages to
+read, what to write); the order is code.
 
 Inside a stage, work is split into steps (a search, a page read, a draft, a check), and each
 finished step is saved. If the worker dies, its lease runs out, another worker takes the post over
@@ -265,7 +270,7 @@ uv run blogwriter approve 1 --outline outline.yaml       # ...and approve the ed
 | A bad reply | Code fixes what it can check, and records each fix in `repairs`: fact ids the brief doesn't have are dropped (`"12"` is read as `f12`, and a fact line copied whole, `"f9 [s3, tier 1]: Sattu is..."`, as `f9`), headings for parts code adds (Introduction, Conclusion, FAQ) are dropped, an alternative title with the main keyword is swapped in, the meta description is cut at a sentence under 155 characters, Markdown marks and numbers come off headings, an H3 with no H2 before it becomes an H2, pictures go one to a section (2-4, more added from headings when there are too few). A reply with no usable sections falls back to an outline built from the brief (`made_by: fallback`) | The model runs at temperature 0, so a retry gets the same reply. Failing the post would throw away the research. An outline from the brief is plain, but every line of it is grounded, and a person reads every outline before the writer runs |
 | What code can't fix | Notes for the person: the claim rules (Topic 5) and the brand's avoid words over every heading, line and picture idea, and the claim rules over the quotes of the facts cited; picture ideas that break the image rules (text, logos, packaging, faces or people the brand doesn't show); sections that cite no fact; unused tier-1 facts; FAQ answers words couldn't check; the main keyword missing from the title, a heading or the meta description | A heading that says "cures" is cheapest to catch here, before 1,500 words are written around it. A tier-1 page can make claims the brand can't (Topic 4's Rajasthan report: "flushes out toxins"); dropping that fact here costs one line in a file. A note, not a refusal: the person decides |
 | Length | Code splits the target: the opening 8%, the closing 7%, each FAQ answer up to 60 words (20% at most), and the sections the rest, by how many facts each cites, in tens | F4 asks for the target length ±10%. A writer told each section's share can hit that; a 3B model told only the total can't count to it |
-| Editing | `post outline N --yaml` writes the outline as a YAML file, and `approve N --outline FILE` approves the edit. The edit goes through the same review: errors refuse it (a fact id the brief doesn't have, a meta description of 155 characters or more, pictures outside 2-4, an FAQ question id the brief lacks, a typo in a key), notes are printed. The approval stores the edited outline; `outline.approved()` gives the writer the edit, or the stage's outline if there was none | A file is the simplest editor there is; the review page (Topic 13) replaces it. Facts stay ids, so an edit can move evidence around but can't add a fact without a source |
+| Editing | `post outline N --yaml` writes the outline as a YAML file, and `approve N --outline FILE` approves the edit. The edit goes through the same review: errors refuse it (a fact id the brief doesn't have, a meta description of 155 characters or more, pictures outside 2-4, an FAQ question id the brief lacks, a typo in a key), notes are printed. The approval stores the edited outline; `outline.approved()` gives the writer the edit, or the stage's outline if there was none | A file is the simplest editor there is; the review page shows the same YAML in a text box (Topic 13). Facts stay ids, so an edit can move evidence around but can't add a fact without a source |
 | Pictures | A `picture` line on the section it follows, and a `cover`; F6 makes the images | Moving or dropping a picture is editing one line, with no ids to keep in step |
 | The model | The `planner` role, its own setting | A planner can be a cheaper model than the writer |
 
@@ -299,8 +304,8 @@ recipes", from Topic 4's briefs of 37 and 16 facts):
   edit and the post went on to the writer. Post 1 waits for a person.
 
 Open:
-- No way to ask the planner again with a note ("more recipes, fewer numbers"): a person edits the
-  file, or cancels and queues the post again. The review page (Topic 13) is the place for it.
+- Asking the planner again with a note is built (Topic 13: the Review page section), but
+  llama3.2 can't do it on a long outline: both real replies ran out of tokens.
 - Nothing checks that a Hinglish outline's headings are in Hinglish; no Hinglish outline has
   run yet.
 - No outline eval run: it needs a full research run first (hosted model and search API key);
@@ -381,7 +386,8 @@ Open:
 - Recipes: a recipe section cites no facts (the briefs hold ingredient lines, not recipes), so the
   writer writes the steps itself, told to state no nutrition figures there. The brand's own
   recipes (its sample posts) would be a better source than the model's.
-- No "write this part again with a note" for a person yet (the review page, Topic 13).
+- No "write this part again with a note" for the writer: on the review page the person rewrites
+  a part themselves (Topic 13), and the checkers read it.
 - Cited facts' own claims: most claim-rule hits restate a cited quote ("helps in weight loss").
   Reporting a source's claim with its link is still the brand's claim on its blog. The
   claim-checker reads it as one, whatever the source (Claim check, below); whether the brand
@@ -478,7 +484,7 @@ Open:
   4 need finished drafts from a full research run.
 - **Whole pages as evidence**: a sentence Not supported by the brief may be on a page the brief
   came from. Not searched, on purpose (above); a second pass that shows the person "a page says
-  this, unquoted" could come with the review page (Topic 13).
+  this, unquoted" isn't built; the review page shows the brief's quotes only.
 - **The writer's sentences aren't marked as data** in the fact-checker's prompt, only the lines
   are (the claim-checker's are). A sentence pasted from a page that held instructions would
   reach the checker unmarked. The reader flags such pages (Topic 3), and the writer's copy check
@@ -677,7 +683,8 @@ Open:
 - **A vision check**: a vision model reading each option for text, faces and logos, and whether
   it shows the idea, and writing the alt text from what's there. It needs image input through
   the gateway (a Project 1 change) or a direct call.
-- **Making a picture again** when every option is wrong: the review page (Topic 13).
+- **Making a picture again** when every option is wrong: not built (open after Topic 13; it means
+  little until there's an image provider).
 - **The monthly cap** counts model calls only (the gateway's budget); images have a per-post cap.
 - **Saying the images are generated**: the `images` table records how each was made; whether the
   blog labels them is the brand's call (the publisher can put it in the media description).
@@ -723,7 +730,7 @@ uv run blogwriter eval voice voice-llama32   # the judge on evals/voice.yaml
 | Style beside the score | The draft measured as the samples were (`voice.measure`): sentence and paragraph length, the reader addressed, exclamations; a note where it's far from the brand's | Facts about the text, next to a judgement. A judge that scores 5 on a post with sentences twice the brand's is visible |
 | The judge's model | The judge role (`JUDGE_MODEL`); the scorecard says when it is the writer's model | Project 2's judge failed grading its own model's work. llama3.2 is every role here, for wiring |
 | Fixes | One line each: where, what to do, the sentence. Before publishing: risky claims, partly or unsupported facts, gaps, text copied from a source or sample, numbers no source has, Devanagari, the writer's prompt left in the text, claim rules outside the body, sentences no checker answered for, placeholder or missing pictures. Then the rest: each failed check, the voice's unlike sentences and style notes, avoid words | The person starts from a list in reading order, not a blank read, and knows which items block publishing |
-| The final approval | Refused while fixes before publishing remain; `approve --anyway` approves it as it is and records the fixes passed over with the approval | A post with a risky claim should reach WordPress only on purpose, and the record says who knew. There's no editing yet (the review page, Topic 13), so `--anyway` is the only way past today |
+| The final approval | Refused while fixes before publishing remain; `approve --anyway` approves it as it is and records the fixes passed over with the approval | A post with a risky claim should reach WordPress only on purpose, and the record says who knew. The other way past is to fix them: an edit on the review page (Topic 13) is checked and scored again |
 | A rerun | The judge's reply is a step keyed by its call: the same draft asks nothing; a changed one is judged again | As every other model call in the pipeline |
 
 **The voice judge on its set** (2026-12-02, llama3.2, `evals/runs/voice-llama32.json`; v1's
@@ -788,8 +795,37 @@ Open:
   code).
 - **Hinglish** has one sample, so the set judges Hinglish texts against English samples (a text
   is never judged against its own sample), and its reading level is sentence length only.
-- **A scorecard made once**: a person's edits (the review page, Topic 13) will need it made
-  again; picks don't change it.
+- Picks don't change the scorecard; an edit makes it again (Topic 13), which asks the judge once
+  more.
+
+## Review page
+
+`blogwriter serve` runs the person's side of the pipeline on http://127.0.0.1:8095 (`app.py`,
+`review.py`): a new post; the outline with each fact's source, tier and quote, to approve, edit
+(the same YAML as the CLI) or send back to the planner with a note; the draft sentence by
+sentence, highlighted by verdict, each factual sentence beside the lines that support it and the
+claim-checker's flags (the spec's "which source supported which sentence"); the fixes, pictures to
+pick, the scorecard, an edit form and the final approval; then the WordPress draft's links. The
+CLI does the same through the same code (`blogwriter replan N --note`, `blogwriter eval edits`).
+
+| Decision | Choice | Why |
+|---|---|---|
+| The page | FastAPI, HTML forms rendered on the server by Jinja2 with autoescape, no JavaScript; CSP `default-src 'none'` | Much of what it shows is web and model text: escaped, with no script allowed, a quote holding `<script>` is text (a test does it). Forms and a meta refresh are all a review needs |
+| Who can use it | No login, 127.0.0.1 only; a POST's Origin must be this server (403), the Host must be its name (421) | Any page the person visits could post a form to 127.0.0.1 (CSRF) or use a name that resolves there (DNS rebinding); the two checks close both without sessions. A hosted page needs a login |
+| Sending back | `jobs.rewind`: from an approval to an earlier stage; it and later stages are unfinished again but keep their last output and their steps | One generic transition; the stage reads its last output as its base, the page shows it meanwhile, saved steps mean only what changed is paid for |
+| A note to the planner | The same conversation: its last reply, then the note. A reply that isn't usable leaves the outline as it was, with a note | The real run: both replies ran out of tokens, and code's fallback (one section from the brief) would have been worse than what the person sent back |
+| An edit | Title, meta, slug, headings and each part's text with `[f3]` citations; code refuses a fact the brief lacks or an empty part (keeping the person's text), and remakes the post from the parts with the writer's checks | The person edits in the writer's units, so their text is checked like the writer's |
+| After an edit | Back to the draft stage: the fact-checker reads the changed parts and keeps the other checks, the claim-checker's saved replies answer for unchanged parts, the scorecard is made again; nothing is rewritten by a model | No text reaches WordPress unchecked, the person's included. Code relinks citations after a check, so the fact-checker's saved replies don't match unchanged parts: the first real re-check asked about 2 untouched parts |
+| Edit effort | Revision 0 (the writer's checked draft) saved with the first edit; at approval, the share of its words changed (difflib, word by word), recorded with the approval | The spec's metric, under 15% |
+
+Real run (2026-12-02, a copy of the database, llama3.2 on this CPU): post 4's page (49 fixes, 15
+pictures) is 145 kB in 0.19 s. An edit of the opening re-checked in 167 s (checkers 108 s, judge
+59 s); after the fix, an edit of section 2 asked about section 2 only: 70 s. llama3.2 marked an
+uncited sentence of the person's Supported (its leniency); two edits changed 16.5% of the words.
+A note on post 1's outline ran out of tokens at 1,000 and 1,400: the outline stayed as it was.
+
+Open: making a picture again; the writer rewriting a part with a note; a login for a hosted page;
+an unusable reply's text isn't kept; edits made in WordPress don't count in the effort.
 
 ## Publishing
 
@@ -863,8 +899,9 @@ placeholder pictures):
 Open:
 - **Images are unattached** (no parent post in the media library): attaching each needs a call
   after the post exists.
-- **Publishing again after edits** (the review page, Topic 13): a found post is left alone. Updating
-  a draft no person has touched needs a check that it wasn't modified since blogwriter made it.
+- **Publishing again after edits**: a found post is left alone. Edits before the approval happen
+  on the review page (Topic 13); once it's a draft in WordPress, WordPress is where it's edited.
+  Updating a draft no person has touched would need a check that it wasn't modified since.
 - **Two workers in the gap** between looking and making: the lease keeps one owner, but a worker
   that stalled past its lease mid-upload could still make one copy; the site has no lock to take.
 - **Tried on the local site only**: no HTTPS site, Yoast or Rank Math yet.
@@ -977,17 +1014,17 @@ Open:
   key; the gate gets the topic checks with that run.
 - Still to come, each with its stage: the 5-post spot-check of fact support (the tool is
   built, Topic 8; it needs posts and a person), voice match against the user's 20
-  ratings (the judge and its set are built, Topic 11; it needs ratings), edit effort (Topic 13), cost per post (once the gateway returns cost) and
+  ratings (the judge and its set are built, Topic 11; it needs ratings), edit effort (`eval edits`, Topic 13; it needs posts a person approved), cost per post (once the gateway returns cost) and
   time (Topic 14).
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links and "Read next", claim safety, the fixes, `publisher.py` the publish stage: marks, images and the draft made once, the HTML, what a failed run left, `wordpress.py` the WordPress REST client, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links and "Read next", claim safety, the fixes, `review.py` the person's actions at the approvals and the edit effort, `app.py` the review page (`templates/`, `static/`), `publisher.py` the publish stage: marks, images and the draft made once, the HTML, what a failed run left, `wordpress.py` the WordPress REST client, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`, `voice.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), publishing to a fake WordPress (the draft with its images, terms and fields, run again with nothing sent, replies lost after WordPress did the work, a post failing for good and its images deleted, a refusal, placeholders and eval posts refused, a site without the SEO plugin or the terms, the login check, a failed run's images listed and cleaned; the HTML escaped; "Read next"), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), publishing to a fake WordPress (the draft with its images, terms and fields, run again with nothing sent, replies lost after WordPress did the work, a post failing for good and its images deleted, a refusal, placeholders and eval posts refused, a site without the SEO plugin or the terms, the login check, a failed run's images listed and cleaned; the HTML escaped; "Read next"), the review (a post sent back keeping its output, the outline planned again for a note and kept when the reply isn't usable, an edit read at once, checked again for what changed and approved with its effort, fact checks merged, the page: hosts and other sites refused, a new post, the outline and the draft reviewed, edited and approved, web text escaped), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888; with `--profile wordpress`, a local WordPress 7.1.5 on 127.0.0.1:8090, its MariaDB and WP-CLI |
 | `wordpress/` | `setup.sh` sets up the local WordPress for a brand; `blogwriter-seo.php` lets the REST API write the SEO plugins' meta description (a must-use plugin on the local site) |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
@@ -1028,6 +1065,7 @@ uv run blogwriter post draft 1     # once the worker has written it: the Draft s
 uv run blogwriter post images 1    # its pictures; pick with post pick: the Images section
 uv run blogwriter post score 1     # its scorecard and fixes, then approve: the Scorecard section
 uv run blogwriter post publish 1   # once published: the draft's preview link
+uv run blogwriter serve            # or all of it in a browser: http://127.0.0.1:8095
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

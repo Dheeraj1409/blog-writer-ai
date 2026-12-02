@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block head %}{% if posts|selectattr("state", "in", ["queued", "running"])|list %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block body %}
+<h1>Posts</h1>
+{% if error %}<p class="note error">{{ error }}</p>{% endif %}
+{% if posts %}
+<table class="posts">
+<thead><tr><th>#</th><th>Topic</th><th>Brand</th><th>Language</th><th>Status</th><th>Updated</th></tr></thead>
+<tbody>
+{% for p in posts %}
+<tr class="state-{{ p.state }}">
+<td>{{ p.post_id }}</td>
+<td><a href="/posts/{{ p.post_id }}">{{ p.topic }}</a>{% if p.eval_run %} <span class="tag">eval</span>{% endif %}</td>
+<td>{{ p.brand }}</td>
+<td>{{ p.language }}</td>
+<td>{{ status_of(p) }}</td>
+<td>{{ p.updated_at.astimezone().strftime("%d %b %H:%M") }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>No posts yet.</p>
+{% endif %}
+<p class="small">{% if evals %}<a href="/">Hide eval runs' posts</a>{% else %}<a href="/?evals=1">Show eval runs' posts too</a>{% endif %}</p>
+
+<h2>New post</h2>
+{% if brands %}
+{% set f = form or {} %}
+<form method="post" action="/posts" class="stack">
+<label>Brand
+<select name="brand">
+{% for slug, name, version, _, _ in brands %}<option value="{{ slug }}"{% if f.brand == slug %} selected{% endif %}>{{ name }} ({{ slug }}, profile v{{ version }})</option>{% endfor %}
+</select></label>
+<label>Topic <input name="topic" required maxlength="200" value="{{ f.topic or '' }}" placeholder="Sattu for summer: benefits and 5 recipes"></label>
+<div class="row">
+<label>Language
+<select name="language">
+<option value="en"{% if f.language != "hinglish" %} selected{% endif %}>English</option>
+<option value="hinglish"{% if f.language == "hinglish" %} selected{% endif %}>Hinglish</option>
+</select></label>
+<label>Length (words) <input name="words" type="number" min="300" max="4000" step="50" value="{{ f.words or 1500 }}"></label>
+</div>
+<label>Readers, if not the brand's usual <input name="audience" maxlength="200" value="{{ f.audience or '' }}"></label>
+<button>Queue it</button>
+<p class="small">A worker (<code>blogwriter worker</code>) researches it and plans the outline; you approve the outline here before anything is written.</p>
+</form>
+{% else %}
+<p>No brand has a profile yet: <code>blogwriter brand setup brands/&lt;slug&gt;</code>.</p>
+{% endif %}
+{% endblock %}

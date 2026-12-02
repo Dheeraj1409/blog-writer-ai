@@ -85,6 +85,7 @@ class Written(Part):
     asked_again: bool = False  # for its length
     rewritten: int = 0  # rounds it was written again for the checkers
     repairs: list[str] = []
+    edited: bool = False  # a person changed its text or heading (review.py)
 
 
 IssueKind = Literal["number", "figure", "claim", "avoid", "script", "copied", "gap"]
@@ -558,6 +559,55 @@ def build(part: Part, reply: str, finish: str | None, research: briefs.Brief) ->
     )
 
 
+def edited(
+    part: Written, text: str, heading: str | None, research: briefs.Brief
+) -> tuple[Written, list[str]]:
+    """PART with a person's TEXT and HEADING (the review page), and what keeps it from being
+    published. Their words stand as they typed them, links included; only the marks are read as
+    the writer's are: [f3] or [f3, f5] cites facts, [gap: ...] marks one that's missing. A fact
+    the brief doesn't have, or an empty part, is an error: the person fixes it, code doesn't
+    guess."""
+    errors: list[str] = []
+    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    where = label(part)
+    if not text:
+        errors.append(f"{where}: the text is empty")
+    if heading is not None and not heading.strip():
+        errors.append(f"{where}: the heading is empty")
+    known = {f.id for f in research.facts}
+    unknown: list[str] = []
+
+    def citation(m: re.Match) -> str:
+        ids = [f"f{n}" for n in re.findall(r"\d+", m.group(1))]
+        unknown.extend(i for i in ids if i not in known)
+        return "".join(f"[{i}]" for i in dict.fromkeys(ids))
+
+    gaps: list[str] = []
+
+    def gap(m: re.Match) -> str:
+        gaps.append(" ".join(m.group(1).split()))
+        return f"[gap: {gaps[-1]}]"
+
+    text = _tidy_marks(_CITATION.sub(citation, _GAP.sub(gap, text)))
+    if unknown:
+        errors.append(f"{where}: the brief has no fact {', '.join(dict.fromkeys(unknown))}")
+    changed = part.model_copy(
+        update={
+            "text": text,
+            "heading": " ".join(heading.split()) if heading is not None else None,
+            "words": count(text),
+            "cited": list(dict.fromkeys(m.group(0)[1:-1] for m in _MARK.finditer(text))),
+            "gaps": gaps,
+            "dropped": [],
+            "unlinked": 0,
+            "long_paragraphs": 0,
+            "repairs": [],
+            "edited": True,
+        }
+    )
+    return changed, errors
+
+
 def _bare(line: str) -> str:
     return re.sub(r"[\W_]+", " ", line).strip().lower()
 
@@ -773,6 +823,17 @@ def sentences(text: str) -> list[tuple[str, list[str], str]]:
             ids = [m.group(0)[1:-1] for m in _MARK.finditer(unit)]
             if words := claims.plain(plain(unit)).strip():
                 out.append((words, list(dict.fromkeys(ids)), unit))
+    return out
+
+
+def blocks(text: str) -> list[tuple[bool, list[tuple[str, list[str], str]]]]:
+    """A part's paragraphs and lists in order, each with its sentences as sentences() gives
+    them (so numbered alike), and whether it's a list."""
+    out = []
+    for block in re.split(r"\n\s*\n", text):
+        found = sentences(block)
+        if found:
+            out.append((any(_LIST_LINE.match(line) for line in block.splitlines()), found))
     return out
 
 

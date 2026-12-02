@@ -24,8 +24,13 @@ A model plans; code checks and fixes.
   unused facts.
 
 An edited outline (`blogwriter approve N --outline FILE`) goes through the same review: errors (a
-fact the brief doesn't have, a meta description too long) refuse the approval, notes are shown."""
+fact the brief doesn't have, a meta description too long) refuse the approval, notes are shown.
 
+A person may instead send the outline back with a note (`blogwriter replan N --note`, or the
+review page): the stage runs again and asks the planner in the same conversation, its last reply
+then the note, and code builds and reviews the reply as it did the first."""
+
+import json
 import re
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
@@ -46,6 +51,7 @@ MIN_SECTIONS, MAX_SECTIONS = 3, 8  # main (H2) sections: this project's bar, not
 MAX_HEADINGS = 12  # H2s and H3s kept from the model's reply
 MAX_FACTS_SHOWN = 45  # facts in the prompt (~25 tokens each): llama3.2 has 4,096 tokens
 MAX_SLUG = 60
+MAX_REPLY = 1400  # tokens the planner may answer with
 # Shares of the target length; the sections share the rest, by how many facts each cites.
 INTRO_SHARE, CLOSING_SHARE, FAQ_SHARE = 0.08, 0.07, 0.2
 FAQ_WORDS = 60  # per answer, at most
@@ -113,11 +119,30 @@ async def plan(ctx: jobs.StageContext) -> Outline:
     research = briefs.Brief.model_validate(await ctx.output("research"))
     profile = await ctx.profile()
     faq, _ = pick_faq(research)
-    await ctx.say("planning the outline")
+    asked = await notes_for(ctx.conn, ctx.post.post_id)
+    await ctx.say("planning the outline again, for your note" if asked else "planning the outline")
     # The reply is saved as the model gave it, and built on every run: a rerun asks nothing
     # again, and a fix to the code below applies to a saved reply too.
     saved = await ctx.step("outline", lambda: _ask(ctx, research, profile, faq))
+    unusable = False
+    for n, note in enumerate(asked, 1):
+        sent = [*messages(research, profile, faq), *again(saved, note)]
+        reply = await ctx.step(f"outline:note:{n}", lambda sent=sent: _call(ctx, sent))
+        # A reply to a note that isn't usable (cut off at its token limit, say) leaves the
+        # outline as it was: code's fallback from the brief would be worse than what the person
+        # sent back.
+        unusable = reply["reply"] is None and saved["reply"] is not None
+        if not unusable:
+            saved = reply
     made = build(saved["reply"], research, profile)
+    if asked:
+        said = (
+            f"the planner's reply to your note wasn't usable, so the outline is as it was: edit"
+            f" it yourself, or send a shorter note. Your note: {asked[-1]}"
+            if unusable
+            else f"planned again for your note: {asked[-1]}"
+        )
+        made = made.model_copy(update={"notes": [said, *made.notes]})
     errors, _ = review(made, research, profile)
     if errors:  # build() makes a valid outline from any reply: this is a bug
         raise jobs.Permanent("the outline code built doesn't hold: " + "; ".join(errors))
@@ -296,18 +321,49 @@ def prompt(research: briefs.Brief, profile: brand.Profile, faq: Sequence[Faq]) -
     return "\n".join(lines)
 
 
+def messages(research: briefs.Brief, profile: brand.Profile, faq: Sequence[Faq]) -> list[dict]:
+    return [
+        {"role": "system", "content": OUTLINE_SYSTEM},
+        {"role": "user", "content": prompt(research, profile, faq)},
+    ]
+
+
+# What the planner is told when a person sends the outline back. Only the last reply and the
+# latest note: on a 4,096-token model the first call already takes about half.
+AGAIN = (
+    "The person who approves the outline sent it back with this note:\n{note}\n\nWrite the"
+    " whole outline again as JSON in the same shape, changed as the note asks and otherwise as"
+    " it was. The rules above still hold: cite only the facts listed, and no heading or line"
+    " may say the food prevents, treats or cures a disease."
+)
+
+
+def again(saved: dict, note: str) -> list[dict]:
+    """The planner's last reply (SAVED, a step's), then the person's NOTE."""
+    last = saved["reply"]
+    compact = json.dumps(last, ensure_ascii=False, separators=(",", ":"))  # tokens are scarce
+    return [
+        {"role": "assistant", "content": compact if last is not None else "{}"},
+        {"role": "user", "content": AGAIN.format(note=note)},
+    ]
+
+
 async def _ask(
     ctx: jobs.StageContext, research: briefs.Brief, profile: brand.Profile, faq: Sequence[Faq]
 ) -> dict:
+    return await _call(ctx, messages(research, profile, faq))
+
+
+async def _call(ctx: jobs.StageContext, sent: list) -> dict:
     reply = await ctx.chat(
-        [
-            {"role": "system", "content": OUTLINE_SYSTEM},
-            {"role": "user", "content": prompt(research, profile, faq)},
-        ],
+        sent,
         role="planner",
         prompt="outline",
         version=OUTLINE_VERSION,
-        max_tokens=1000,
+        # Post 1's first outline took 962 tokens, and a note asking for more headings ran out
+        # at 1,000; a reply to a note gets about 2,600 tokens in, so 1,400 out still fits
+        # llama3.2's 4,096.
+        max_tokens=MAX_REPLY,
         response_format=gateway.json_schema("outline", OUTLINE_SCHEMA),
     )
     return {"reply": gateway.json_reply(reply)}
@@ -806,14 +862,49 @@ def _picture_notes(made: Outline, profile: brand.Profile) -> Iterable[str]:
 # Approval
 
 
-async def output(conn: psycopg.AsyncConnection, post_id: int, stage: str) -> Any:
+async def output(
+    conn: psycopg.AsyncConnection, post_id: int, stage: str, *, last: bool = False
+) -> Any:
+    """A stage's output once it has finished; LAST: its last one, finished or not (a stage sent
+    back to run again keeps it meanwhile)."""
     cur = await conn.execute(
         "SELECT output FROM stage_runs"
-        " WHERE post_id = %s AND stage = %s AND finished_at IS NOT NULL",
-        (post_id, stage),
+        " WHERE post_id = %s AND stage = %s AND (%s OR finished_at IS NOT NULL)",
+        (post_id, stage, last),
     )
     row = await cur.fetchone()
     return None if row is None else row[0]
+
+
+async def notes_for(conn: psycopg.AsyncConnection, post_id: int) -> list[str]:
+    """The notes a person sent the outline back with, in order."""
+    cur = await conn.execute(
+        "SELECT note FROM outline_notes WHERE post_id = %s ORDER BY n", (post_id,)
+    )
+    return [note for (note,) in await cur.fetchall()]
+
+
+MAX_NOTE = 1000  # characters; a note is read by a 4,096-token model
+
+
+async def replan(conn: psycopg.AsyncConnection, post_id: int, note: str) -> int:
+    """Sends the outline POST_ID waits with back to the planner with NOTE, and returns the
+    note's number. The worker plans it again; the post then waits for approval again."""
+    note = note.strip()
+    if not note:
+        raise ValueError("say what to change: the note is empty")
+    if len(note) > MAX_NOTE:
+        raise ValueError(f"the note is {len(note)} characters; at most {MAX_NOTE}")
+    async with conn.transaction():
+        await jobs.rewind(conn, post_id, "outline", gate="approve_outline")
+        cur = await conn.execute(
+            "INSERT INTO outline_notes (post_id, n, note)"
+            " SELECT %s, coalesce(max(n), 0) + 1, %s FROM outline_notes WHERE post_id = %s"
+            " RETURNING n",
+            (post_id, note, post_id),
+        )
+        (n,) = await cur.fetchone()  # type: ignore[misc]
+    return n
 
 
 async def current(conn: psycopg.AsyncConnection, post_id: int) -> tuple[Outline, str]:
@@ -822,10 +913,12 @@ async def current(conn: psycopg.AsyncConnection, post_id: int) -> tuple[Outline,
     approval = await output(conn, post_id, "approve_outline")
     if isinstance(approval, dict) and "outline" in approval:
         return Outline.model_validate(approval["outline"]), "approved, as edited by a person"
-    made = await output(conn, post_id, "outline")
+    made = await output(conn, post_id, "outline", last=True)
     if made is None:
         raise ValueError(f"post {post_id} has no outline yet")
     if approval is None:
+        if await output(conn, post_id, "outline") is None:  # sent back with a note
+            return Outline.model_validate(made), "being planned again for your note"
         return Outline.model_validate(made), "waiting for approval"
     by = approval.get("by", "a person") if isinstance(approval, dict) else "a person"
     return Outline.model_validate(made), f"approved by {by}"

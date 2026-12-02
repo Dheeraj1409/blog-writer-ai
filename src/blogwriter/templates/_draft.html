@@ -1,0 +1,116 @@
+{% import "_facts.html" as facts with context %}
+{% set p = v.post %}
+{% set c = v.checked %}
+{% set d = c.draft %}
+{% set card = v.card %}
+<section class="block" id="draft">
+<h2>The draft{% if c.revision %}: your edit {{ c.revision }}{% endif %}</h2>
+{% if v.rechecking %}
+<p class="note">Checking your edit {{ v.revisions[-1].n }}: the checkers read what you changed, then the scorecard is made again. Below is the post as last checked, before this edit.</p>
+{% endif %}
+
+<ul class="summary">
+<li><b>{{ d.words }}</b> words of {{ d.target }}</li>
+{% if c.fact_check.support is not none %}<li><b>{{ "%.0f"|format(c.fact_check.support * 100) }}%</b> of factual sentences supported <span class="small">(target 95%)</span></li>{% endif %}
+<li>{{ c.claim_check.risky|length }} risky sentences</li>
+{% if card %}
+<li>SEO checklist <b>{{ "%.0f"|format(card.seo * 100) }}%</b> <span class="small">(target 90%)</span></li>
+<li>Voice <b>{{ card.voice.score if card.voice.score is not none else "unscored" }}</b> of 5</li>
+<li>Claim safety <b class="{{ 'pass' if card.claim_safety.passed else 'fail' }}">{{ "pass" if card.claim_safety.passed else "FAIL" }}</b></li>
+{% endif %}
+{% if v.revisions %}<li>You changed <b>{{ "%.1f"|format(v.effort.share * 100) }}%</b> of the writer's words <span class="small">(target under {{ "%.0f"|format(effort_target * 100) }}%)</span></li>{% endif %}
+</ul>
+
+{% if card %}
+{% set must = card.fixes|selectattr("must")|list %}
+{% set should = card.fixes|rejectattr("must")|list %}
+<div id="fixes">
+{% if must %}
+{# Each problem sentence is marked in the post below as well: a long list stays folded. #}
+<details class="must"{% if must|length <= 10 %} open{% endif %}>
+<summary><h3>{{ must|length }} to fix before publishing</h3>{% if must|length > 10 %} <span class="small">each is marked in the post below too</span>{% endif %}</summary>
+<ul class="fixes must">{% for f in must %}<li><b>{{ f.where }}</b>: {{ f.what }}{% if f.sentence %}<br><q>{{ f.sentence }}</q>{% endif %}</li>{% endfor %}</ul>
+</details>
+{% else %}
+<p class="note ok">Nothing to fix before publishing.</p>
+{% endif %}
+{% if should %}
+<details><summary>{{ should|length }} to make it better</summary>
+<ul class="fixes">{% for f in should %}<li><b>{{ f.where }}</b>: {{ f.what }}{% if f.sentence %}<br><q>{{ f.sentence }}</q>{% endif %}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+</div>
+{% endif %}
+
+<h3>The post, sentence by sentence</h3>
+<p class="small legend">Each factual sentence is numbered; beside it, the lines from the brief's sources that support it.
+<span class="s ok">supported</span> <span class="s partly">partly supported</span> <span class="s no">not supported</span> <span class="s unchecked">no verdict</span> <span class="s gap">a gap</span> <span class="s risky">a risky claim</span></p>
+<article class="post">
+<h1 class="post-title">{{ d.title }}</h1>
+{% set ns = namespace(faq=false) %}
+{% for pv in v.parts %}
+{% set part = pv.part %}
+<div class="part{% if part.edited %} edited{% endif %}" id="part-{{ part.key }}">
+<div class="text">
+{% if part.kind == "section" %}
+<h{{ (part.level or 2) + 1 }}>{{ part.heading }}</h{{ (part.level or 2) + 1 }}>
+{% elif part.kind == "faq" %}
+{% if not ns.faq %}{% set ns.faq = true %}<h3>{{ faq_heading.get(d.language, faq_heading.en) }}</h3>{% endif %}
+<h4>{{ part.heading }}</h4>
+{% endif %}
+{% for b in pv.blocks %}
+{% if b.is_list %}<ul>{% for s in b.sentences %}<li>{% include "_sentence.html" %}</li>{% endfor %}</ul>
+{% else %}<p>{% for s in b.sentences %}{% include "_sentence.html" %} {% endfor %}</p>{% endif %}
+{% endfor %}
+{% if pv.picture %}
+{% set pic = pv.picture %}
+<figure>{% if pic.image %}<img src="/posts/{{ p.post_id }}/images/{{ pic.image.image_id }}" alt="{{ pic.alt }}" width="{{ pic.image.width }}" height="{{ pic.image.height }}">{% else %}<div class="no-image">no image: {{ pic.error or "none made" }}</div>{% endif %}
+<figcaption>{{ pic.caption }}</figcaption></figure>
+{% endif %}
+</div>
+<aside class="checks">
+<p class="small">{{ pv.label }}{% if part.edited %} · <b>edited by you</b>{% endif %}</p>
+{% for s in pv.notable %}
+<div class="check{% if s.problem %} problem{% endif %}" id="c-{{ part.key }}-{{ s.n }}">
+<p><span class="n">{{ s.n }}</span>
+{% if s.check %}<span class="verdict {{ s.css }}">{{ verdicts[s.check.verdict] }}</span>{% endif %}
+{% if s.risky %}<span class="verdict risky">risky: {{ s.risky.rules|join(", ") }}</span>{% endif %}</p>
+{% if s.check %}
+{% if s.check.evidence %}{{ facts.list(s.check.evidence) }}{% elif s.check.cited %}<p class="small">Cites {{ s.check.cited|join(", ") }}:</p>{{ facts.list(s.check.cited) }}{% endif %}
+{% if s.check.missing %}<p class="small">No line states: {{ s.check.missing }}</p>{% endif %}
+{% for n in s.check.notes %}<p class="small">code: {{ n }}</p>{% endfor %}
+{% endif %}
+{% if s.risky %}
+{% for r in s.risky.reasons %}<p class="small">{{ r }}</p>{% endfor %}
+{% if s.risky.rewrite %}<p class="small">Safer: <q>{{ s.risky.rewrite }}</q></p>{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+</aside>
+</div>
+{% endfor %}
+</article>
+{% if card and card.related %}
+<p class="small">Read next, after the call to action: {% for r in card.related %}<a href="{{ r.url|url }}" target="_blank" rel="noopener noreferrer">{{ r.title }}</a>{{ ", " if not loop.last }}{% endfor %}</p>
+{% endif %}
+{% if d.notes or c.fact_check.notes or c.claim_check.notes %}
+<details><summary class="small">Notes from the writer and the checkers</summary>
+<ul class="small">{% for n in d.notes + c.fact_check.notes + c.claim_check.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+{% if v.pictures %}{% include "_pictures.html" %}{% endif %}
+{% if card %}{% include "_scorecard.html" %}{% endif %}
+{% if v.can == "final" %}{% include "_edit.html" %}{% endif %}
+
+<details>
+<summary class="small">The post as it would be published (Markdown)</summary>
+<pre class="markdown">{{ v.markdown }}</pre>
+</details>
+{% if v.revisions %}
+<details>
+<summary class="small">Your edits ({{ v.revisions|length }})</summary>
+<ul class="small">{% for r in v.revisions %}<li>Edit {{ r.n }}, {{ r.created_at.astimezone().strftime("%d %b %H:%M") }}: {{ r.changed|join(", ") }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+</section>

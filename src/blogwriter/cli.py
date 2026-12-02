@@ -33,6 +33,9 @@ blogwriter post wordpress  what the brand's WordPress holds for a post, found by
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post (with
                         fixes it lists before publishing: --anyway); the worker then saves it as a
                         draft on the brand's WordPress
+blogwriter replan       send the outline back to the planner with a note (--note)
+blogwriter serve        the review page: posts, outlines, drafts sentence by sentence with their
+                        sources, pictures to pick, edits checked again, approvals (127.0.0.1:8095)
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
@@ -45,6 +48,8 @@ blogwriter eval claims  run the claim rules (--checker rules) or the claim-check
 blogwriter eval factcheck  run the fact-checker on its labelled set and save the run
 blogwriter eval spotcheck  score a person's labels on `post factcheck --yaml` files
 blogwriter eval voice   run the voice-match judge on evals/voice.yaml and save the run
+blogwriter eval edits   the human edit effort: each approved post's share of the writer's words
+                        the person changed, and the average (the spec's target: under 15%)
 blogwriter eval gate    hold the saved runs to evals/gate.yaml (no model, no database)
 blogwriter eval list    the eval runs and their posts' states
 """
@@ -81,6 +86,7 @@ from blogwriter import (
     outline,
     pipeline,
     publisher,
+    review,
     scorecard,
     search,
     voicematch,
@@ -201,6 +207,12 @@ def main() -> None:
         "--anyway", action="store_true",
         help="approve the final post though its scorecard lists fixes before publishing",
     )  # fmt: skip
+    replanning = commands.add_parser("replan", help="send the outline back with a note")
+    replanning.add_argument("post_id", type=int)
+    replanning.add_argument("--note", required=True, help="what to change, in a sentence or two")
+    serving = commands.add_parser("serve", help="the review page")
+    serving.add_argument("--host", default="127.0.0.1", help="default 127.0.0.1: this computer")
+    serving.add_argument("--port", type=int, help="default 8095")
     for name, text in [
         ("retry", "queue a failed post again, at the stage it failed"),
         ("cancel", "stop a post"),
@@ -254,6 +266,7 @@ def main() -> None:
     )
     actions.add_parser("gate", help="hold the saved runs to evals/gate.yaml")
     actions.add_parser("list", help="the eval runs")
+    actions.add_parser("edits", help="each approved post's edit effort, and the average")
 
     args = parser.parse_args()
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -266,6 +279,8 @@ def main() -> None:
         "web": _web,
         "post": _post,
         "approve": _approve,
+        "replan": _replan,
+        "serve": _serve,
         "retry": _retry,
         "cancel": _cancel,
         "worker": _worker,
@@ -1100,6 +1115,11 @@ async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
         print(f"error:   {post.error}")
     if post.stage == "publish" and post.state == "done":
         print(f"preview: {(await pipeline.published(conn, post_id)).preview}")
+    if edits := await review.revisions(conn, post_id):
+        checked = await pipeline.drafted(conn, post_id, last=True)
+        effort = await review.effort_of(conn, post_id, checked.draft)
+        print(f"edits:   {len(edits)} by the person ({', '.join(edits[-1].changed)} last);"
+              f" {effort.share:.1%} of the writer's words changed")  # fmt: skip
     if runs:
         print(f"\n{'stage':<16} {'started':<9} {'took':>10} {'steps':>6}")
     for stage, started, finished, steps in runs:
@@ -1137,24 +1157,51 @@ async def _approve(settings: Settings, args: argparse.Namespace) -> int:
             await outline.approve(conn, args.post_id)
             print(f"post {args.post_id}: outline approved; the writer goes next")
             return 0
-        output = None
         if post is not None and post.stage == "approve_final":
-            must = (await pipeline.scored(conn, args.post_id)).must
-            if must and not args.anyway:
-                print(f"post {args.post_id}: its scorecard lists {len(must)} fixes before"
+            try:
+                record = await review.approve_final(conn, args.post_id, anyway=args.anyway)
+            except review.MustFix as e:
+                print(f"post {args.post_id}: its scorecard lists {len(e.fixes)} fixes before"
                       " publishing:", file=sys.stderr)  # fmt: skip
-                for f in must:
+                for f in e.fixes:
                     print(f"  {f.where}: {f.what}", file=sys.stderr)
                 print("fix them, or approve it as it is with --anyway (recorded)", file=sys.stderr)
                 return 1
-            if must:  # what the person approved past, kept with the approval
-                output = {
-                    "approved": True,
-                    "by": "person",
-                    "anyway": [f.model_dump() for f in must],
-                }
-        gate = await jobs.approve(conn, args.post_id, output)
+            effort = review.Effort.model_validate(record["effort"])
+            print(f"post {args.post_id}: approved; you changed {effort.share:.1%} of the writer's"
+                  " words; the worker saves it as a draft on WordPress")  # fmt: skip
+            return 0
+        gate = await jobs.approve(conn, args.post_id)
     print(f"post {args.post_id}: {gate} approved")
+    return 0
+
+
+async def _replan(settings: Settings, args: argparse.Namespace) -> int:
+    async with await db.connect(settings.database_url) as conn:
+        n = await outline.replan(conn, args.post_id, args.note)
+    print(f"post {args.post_id}: sent back to the planner with note {n}; the worker plans it again")
+    return 0
+
+
+async def _serve(settings: Settings, args: argparse.Namespace) -> int:
+    import uvicorn  # the web page's modules load only for it
+
+    from blogwriter import app
+
+    async with await db.connect(settings.database_url) as conn:
+        if await db.pending(conn):
+            raise ValueError("the database schema is behind: run `blogwriter migrate`")
+    port = args.port or app.PORT
+    hosts = app.local_hosts(port) | {f"{args.host}:{port}"}
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"warning: {args.host} isn't this computer only, and the page has no login: anyone"
+              " who reaches it can approve posts", file=sys.stderr)  # fmt: skip
+    print(f"the review page: http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
+          " (Ctrl-C stops it)")  # fmt: skip
+    config = uvicorn.Config(
+        app.create_app(settings, hosts=hosts), host=args.host, port=port, log_level="warning"
+    )
+    await uvicorn.Server(config).serve()
     return 0
 
 
@@ -1195,6 +1242,8 @@ async def _eval(settings: Settings, args: argparse.Namespace) -> int:
     if args.action == "gate":
         return _eval_gate()
     async with await db.connect(settings.database_url) as conn:
+        if args.action == "edits":
+            return await _eval_edits(conn)
         if args.action == "topics":
             topics = evals.load_topics()
             for q in await evals.queue(
@@ -1211,6 +1260,22 @@ async def _eval(settings: Settings, args: argparse.Namespace) -> int:
             for name, base, states in await evals.runs(conn):
                 counts = ", ".join(f"{n} {state}" for state, n in sorted(states.items()))
                 print(f"{name:<28} {'from ' + base if base else '':<24} {counts or 'no posts'}")
+    return 0
+
+
+async def _eval_edits(conn: psycopg.AsyncConnection) -> int:
+    found = await review.efforts(conn)
+    if not found:
+        print("no post approved yet")
+        return 0
+    for post_id, topic, e in found:
+        words = f"{e.changed:>5} of {e.words:>5} words"
+        print(f"post {post_id:>4} {e.share:>6.1%} {words}  {topic[:60]}")
+    mean = sum(e.share for _, _, e in found) / len(found)
+    target = review.EFFORT_TARGET
+    verdict = "ok" if mean < target else "over"
+    print(f"\n{len(found)} posts: on average {mean:.1%} of the writer's words changed before"
+          f" approving (the spec's target: under {target:.0%}): {verdict}")  # fmt: skip
     return 0
 
 

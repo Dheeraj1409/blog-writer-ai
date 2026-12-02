@@ -1,0 +1,27 @@
+{% set pics = v.pictures %}
+<h3 id="pictures">Pictures</h3>
+<p class="small">{{ pics.provider }} {{ pics.model }}{% if pics.placeholder %} (placeholders: only a local WordPress takes them){% endif %}, ${{ "%.3f"|format(pics.cost_usd) }}{% if pics.budget_usd is not none %} of ${{ "%.2f"|format(pics.budget_usd) }}{% endif %}. No model can see them: look for text, faces, logos or packaging before you pick.</p>
+{% for pic in pics.pictures %}
+<div class="picture" id="picture-{{ pic.key }}">
+<p><b>{{ "Cover" if pic.kind == "cover" else pic.key }}</b>{% if pic.heading %} <span class="small">after {{ pic.heading }}</span>{% endif %}: {{ pic.idea }}</p>
+<p class="small">Alt text: {{ pic.alt }}<br>Caption: {{ pic.caption }}<br>File: <code>{{ pic.file_name }}</code></p>
+{% if pic.options %}
+<form method="post" action="/posts/{{ p.post_id }}/pick">
+<input type="hidden" name="picture" value="{{ pic.key }}">
+<div class="options">
+{% for o in pic.options %}
+<label class="option{% if o.n == pic.chosen %} chosen{% endif %}">
+<input type="radio" name="option" value="{{ o.n }}"{% if o.n == pic.chosen %} checked{% endif %}{% if v.can != "final" %} disabled{% endif %}>
+<img src="/posts/{{ p.post_id }}/images/{{ o.image_id }}" alt="option {{ o.n }}" width="{{ o.width }}" height="{{ o.height }}" loading="lazy">
+<span class="small">Option {{ o.n }}, {{ o.kb }} kB{% if o.n == pic.chosen %}, {{ "your pick" if pic.picked_by == "person" else "shown until you pick" }}{% endif %}</span>
+</label>
+{% endfor %}
+</div>
+{% if v.can == "final" and pic.options|length > 1 %}<button>Pick this one</button>{% endif %}
+</form>
+{% else %}
+<p class="note error">No image{% if pic.error %}: {{ pic.error }}{% endif %}</p>
+{% endif %}
+</div>
+{% endfor %}
+{% if pics.notes %}<ul class="small">{% for n in pics.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}

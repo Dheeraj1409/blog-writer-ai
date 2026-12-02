@@ -30,6 +30,11 @@ the stage once the writer's work is saved, so the stage's next run makes only th
 The output is the draft, what the checkers found in it and the pictures, together, so every later
 stage (the scorecard, the review page, the publisher) reads the same verdicts on the same text.
 
+A person's edit at the final approval (review.py) sends the post back here: the stage then checks
+the person's latest revision instead of writing (_recheck). Both checkers read the parts they
+changed; a part they left alone keeps its checks, so only what they changed is asked. Nothing
+is written again: the person's words stand, and what the checkers find goes back to them.
+
 The score stage ("Scoring"): the scorecard (F7, scorecard.py) of that output: code's checks, the
 voice judged against the brand's samples (one call), claim safety and the list of fixes, and the
 brand's live posts to link in "Read next", from its WordPress.
@@ -104,6 +109,7 @@ class Checked(_Model):
     claim_check: claimcheck.Report
     rounds: list[Round]
     pictures: images.Pictures | None = None  # None: drafted before images were built (Topic 10)
+    revision: int = 0  # the person's edit it checks (review.py); 0: the writer's draft
 
     @property
     def problems(self) -> list[Problem]:
@@ -115,6 +121,8 @@ class Checked(_Model):
 
 
 async def draft(ctx: jobs.StageContext) -> dict:
+    if (edit := await revision(ctx.conn, ctx.post.post_id)) is not None:
+        return await _recheck(ctx, *edit)
     research_brief = briefs.Brief.model_validate(await ctx.output("research"))
     made = await outline.approved(ctx.conn, ctx.post.post_id)
     profile = await ctx.profile()
@@ -130,6 +138,49 @@ async def draft(ctx: jobs.StageContext) -> dict:
     pictures = await images.describe(ctx, await making, made, research_brief, profile)
     return Checked(
         draft=text, fact_check=fc, claim_check=cc, rounds=rounds, pictures=pictures
+    ).model_dump(mode="json")
+
+
+async def revision(conn: psycopg.AsyncConnection, post_id: int) -> tuple[int, writer.Draft] | None:
+    """The person's latest edit of the draft (review.py), if they made one."""
+    cur = await conn.execute(
+        "SELECT n, draft FROM revisions WHERE post_id = %s AND n > 0 ORDER BY n DESC LIMIT 1",
+        (post_id,),
+    )
+    row = await cur.fetchone()
+    return None if row is None else (row[0], writer.Draft.model_validate(row[1]))
+
+
+async def _recheck(ctx: jobs.StageContext, n: int, edited: writer.Draft) -> dict:
+    """Revision N, the person's EDITED draft, checked (see the module docstring). The rounds and
+    the pictures are the stage's last output's: the edit changes neither."""
+    last = await ctx.last("draft")
+    if last is None:
+        raise jobs.Permanent(f"revision {n} has no checked draft to start from")
+    base = Checked.model_validate(last)
+    research_brief = briefs.Brief.model_validate(await ctx.output("research"))
+    profile = await ctx.profile()
+    before = {p.key: p for p in base.draft.parts}
+    changed = [p.key for p in edited.parts if before.get(p.key) != p]
+    fc = base.fact_check
+    if changed:
+        await ctx.say(f"checking the facts of what you changed: {', '.join(changed)}")
+        only = edited.model_copy(update={"parts": [p for p in edited.parts if p.key in changed]})
+        new = await factcheck.check(ctx, only, research_brief, profile)
+        fc = factcheck.merge(fc, new, [p.key for p in edited.parts], changed)
+    # Every part: the claim-checker's call doesn't carry the citations, so a part left alone
+    # answers from its saved step.
+    await ctx.say("checking the claims")
+    cc = await claimcheck.check(ctx, edited, profile)
+    left = sum(p.fixable for p in problems(edited, fc, cc))
+    await ctx.say(f"your edit: {left} sentences fail the checkers" if left else "your edit passes")
+    return Checked(
+        draft=edited,
+        fact_check=fc,
+        claim_check=cc,
+        rounds=base.rounds,
+        pictures=base.pictures,
+        revision=n,
     ).model_dump(mode="json")
 
 
@@ -271,9 +322,10 @@ def relink(
     return text, fc.model_copy(update={"checks": checks, "notes": notes})
 
 
-async def drafted(conn: psycopg.AsyncConnection, post_id: int) -> Checked:
-    """A post's checked draft, once the draft stage has finished."""
-    made = await outline.output(conn, post_id, "draft")
+async def drafted(conn: psycopg.AsyncConnection, post_id: int, *, last: bool = False) -> Checked:
+    """A post's checked draft, once the draft stage has finished; LAST: the last one, while the
+    stage runs again for an edit too."""
+    made = await outline.output(conn, post_id, "draft", last=last)
     if made is None:
         raise ValueError(f"post {post_id} has no draft yet")
     return Checked.model_validate(made)
@@ -379,9 +431,12 @@ async def published(conn: psycopg.AsyncConnection, post_id: int) -> publisher.Pu
     return publisher.Published.model_validate(made)
 
 
-async def scored(conn: psycopg.AsyncConnection, post_id: int) -> scorecard.Scorecard:
-    """A post's scorecard, once the score stage has finished."""
-    made = await outline.output(conn, post_id, "score")
+async def scored(
+    conn: psycopg.AsyncConnection, post_id: int, *, last: bool = False
+) -> scorecard.Scorecard:
+    """A post's scorecard, once the score stage has finished; LAST: the last one, finished or
+    not."""
+    made = await outline.output(conn, post_id, "score", last=last)
     if made is None:
         raise ValueError(f"post {post_id} has no scorecard yet")
     return scorecard.Scorecard.model_validate(made)

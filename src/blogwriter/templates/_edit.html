@@ -1,0 +1,37 @@
+{% import "_facts.html" as facts with context %}
+{% set p = v.post %}
+{% set d = v.checked.draft %}
+<details class="block" id="edit"{% if errors and form %} open{% endif %}>
+<summary><h3>Edit the post</h3> <span class="small">the checkers read what you change before you approve</span></summary>
+<form method="post" action="/posts/{{ p.post_id }}/edit" class="stack edit">
+<p class="small"><code>[f3]</code> after a sentence cites fact f3 (its source and quote are beside the sentence above, and every fact is listed at the end); <code>[gap: …]</code> marks a fact that's missing; a blank line starts a paragraph; <code>- </code> starts a list item. Code makes the links from the citations, the call to action and the sources list.</p>
+<label>Title <input name="title" maxlength="120" value="{{ form.get('title', d.title) }}"></label>
+<label>Meta description <span class="small">(under 155 characters)</span> <input name="meta_description" maxlength="154" value="{{ form.get('meta_description', d.meta_description) }}"></label>
+<label>Slug <input name="slug" maxlength="60" value="{{ form.get('slug', d.slug) }}"></label>
+{% for part in d.parts %}
+<fieldset>
+<legend>{{ part.key }}{% if part.edited %} · edited{% endif %}</legend>
+{% if part.heading is not none %}<label>{{ "Question" if part.kind == "faq" else "Heading" }} <input name="heading:{{ part.key }}" value="{{ form.get('heading:' ~ part.key, part.heading) }}"></label>{% endif %}
+<textarea name="text:{{ part.key }}" rows="{{ [4, (part.text|length // 90) + 2]|max }}">{{ form.get('text:' ~ part.key, part.text) }}</textarea>
+</fieldset>
+{% endfor %}
+<button class="primary">Save and check again</button>
+</form>
+<details>
+<summary class="small">The brief's facts, to cite</summary>
+<ul class="facts">{% for f in v.brief.facts %}{{ facts.fact(f.id) }}{% endfor %}</ul>
+</details>
+</details>
+
+<section class="block" id="approve">
+<h3>Approve</h3>
+{% set must = v.card.must if v.card else [] %}
+<form method="post" action="/posts/{{ p.post_id }}/approve" class="stack">
+{% if must %}
+<p>The scorecard lists {{ must|length }} fixes to make before publishing (above).</p>
+<label class="tick"><input type="checkbox" name="anyway" value="yes"> Approve it as it is anyway: what I approved past is recorded</label>
+{% endif %}
+<p class="small">The worker then saves it as a <b>draft</b> on the brand's WordPress, with its pictures; you set it live there.{% if v.revisions %} You changed {{ "%.1f"|format(v.effort.share * 100) }}% of the writer's words ({{ v.effort.changed }} of {{ v.effort.words }}).{% endif %}</p>
+<button class="primary">Approve the post</button>
+</form>
+</section>

@@ -1,0 +1,66 @@
+{% import "_facts.html" as facts with context %}
+{% set p = v.post %}
+{% set o = v.plan %}
+<section class="block" id="outline">
+{% if v.can == "outline" %}<h2>The outline: {{ v.plan_state }}</h2>{% endif %}
+{% if v.notes %}
+<p class="small">Your notes to the planner:</p>
+<ol class="small">{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}</ol>
+{% endif %}
+<dl class="fields">
+<dt>Title</dt><dd><b>{{ o.title }}</b> <span class="small">({{ o.title|length }} characters)</span>
+{% for alt in o.alternatives %}<br><span class="small">or</span> {{ alt }}{% endfor %}</dd>
+<dt>Meta description</dt><dd>{{ o.meta_description }} <span class="small">({{ o.meta_description|length }} characters)</span></dd>
+<dt>Slug</dt><dd><code>{{ o.slug }}</code></dd>
+<dt>Cover picture</dt><dd>{{ o.cover }}</dd>
+</dl>
+<div class="plan">
+<h3>Opening <span class="small">{{ o.intro.words }} words</span></h3>
+<p>{{ o.intro.about }}</p>
+{{ facts.list(o.intro.facts) }}
+{% for s in o.sections %}
+<h3 class="level-{{ s.level }}">{{ "##" if s.level == 2 else "###" }} {{ s.heading }} <span class="small">{{ s.words }} words</span></h3>
+{% if s.about %}<p>{{ s.about }}</p>{% endif %}
+{% if s.facts %}{{ facts.list(s.facts) }}{% else %}<p class="small">Cites no facts: it states none.</p>{% endif %}
+{% if s.picture %}<p class="picture-idea">Picture after it: {{ s.picture }}</p>{% endif %}
+{% endfor %}
+<h3>FAQ <span class="small">{{ o.faq|length }} questions</span></h3>
+{% for q in o.faq %}
+<p><b>{{ q.text }}</b></p>
+{{ facts.list(q.facts) }}
+{% endfor %}
+<h3>Closing <span class="small">{{ o.closing.words }} words</span></h3>
+<p>{{ o.closing.about }}</p>
+<p>Call to action: <a href="{{ o.cta.url|url }}" target="_blank" rel="noopener noreferrer">{{ o.cta.text }}</a></p>
+</div>
+{% if o.notes %}
+<div class="note warn"><p>For you, from code's review of the outline:</p>
+<ul>{% for n in o.notes %}<li>{{ n }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if o.repairs %}
+<details><summary class="small">What code fixed in the planner's reply ({{ o.repairs|length }})</summary>
+<ul class="small">{% for r in o.repairs %}<li>{{ r }}</li>{% endfor %}</ul></details>
+{% endif %}
+
+{% if v.can == "outline" %}
+<div class="actions">
+<form method="post" action="/posts/{{ p.post_id }}/outline">
+<button class="primary">Approve the outline</button>
+<span class="small">The writer goes next. This is the cheapest place to change direction.</span>
+</form>
+<form method="post" action="/posts/{{ p.post_id }}/replan" class="stack">
+<label>Or send it back to the planner with a note
+<textarea name="note" rows="3" maxlength="1000" placeholder="e.g. Put the recipes first, and drop the section on history.">{{ form.note or "" }}</textarea></label>
+<button>Plan it again</button>
+</form>
+<details{% if form.yaml %} open{% endif %}>
+<summary>Or edit it yourself</summary>
+<form method="post" action="/posts/{{ p.post_id }}/outline" class="stack">
+<p class="small">Fact ids must be the brief's (below); a fact the brief doesn't have, or a meta description of 155 characters or more, is refused.</p>
+<textarea name="yaml" rows="30" class="code">{{ form.yaml or v.plan_yaml }}</textarea>
+<button>Approve as edited</button>
+</form>
+</details>
+</div>
+{% endif %}
+</section>

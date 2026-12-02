@@ -1,0 +1,15 @@
+{# A fact from the brief: its source (opened at the quote) and the quote, as evidence. #}
+{% macro fact(fact_id) %}
+{% set f = v.facts.get(fact_id) %}
+{% if f %}
+{% set s = v.sources.get(f.source) %}
+<li class="fact"><span class="id">{{ f.id }}</span> <a href="{{ f.link|url }}" target="_blank" rel="noopener noreferrer">{{ s.url|host if s else f.source }}</a>{% if s %} <span class="tier tier-{{ s.tier }}">tier {{ s.tier }}</span>{% endif %}
+<q>{{ f.quote|truncate(280) }}</q></li>
+{% else %}
+<li class="fact missing"><span class="id">{{ fact_id }}</span> not in the brief</li>
+{% endif %}
+{% endmacro %}
+
+{% macro list(ids) %}
+{% if ids %}<ul class="facts">{% for i in ids %}{{ fact(i) }}{% endfor %}</ul>{% endif %}
+{% endmacro %}

@@ -32,7 +32,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -509,6 +509,30 @@ def report(
     if overruled := sum(c.said is not None for c in checks):
         out.append(f"code changed the checker's verdict on {overruled} sentences")
     return made.model_copy(update={"notes": out})
+
+
+def merge(base: Report, new: Report, order: Sequence[str], changed: Collection[str]) -> Report:
+    """The fact check of a draft a person changed some parts of (pipeline._recheck): NEW's
+    checks for the CHANGED parts, BASE's for the rest, in ORDER (the parts' keys). BASE's stand
+    for a part the person left alone because they're on the same sentences: code may have
+    relinked a part after its check (pipeline.relink), so checking it again would ask anew."""
+    rank = {key: i for i, key in enumerate(order)}
+    kept = [c for c in base.checks if c.part not in changed]
+    checks = sorted(
+        [*kept, *(c for c in new.checks if c.part in changed)],
+        key=lambda c: (rank.get(c.part, len(rank)), c.n),
+    )
+    lines = {k: v for k, v in base.lines.items() if k not in changed}
+    lines |= {k: v for k, v in new.lines.items() if k in changed}
+
+    def part(note: str) -> str:
+        return note.split(":", 1)[0]
+
+    notes = [n for n in base.notes if part(n) in rank and part(n) not in changed]
+    notes += [n for n in new.notes if part(n) in changed]
+    notes += [n for n in base.notes if n.startswith("code cited")]
+    models = sorted(set(base.models) | set(new.models))
+    return report(checks, lines, models, new.writer_models or base.writer_models, notes)
 
 
 # A person's spot-check (the spec: the factual-support score is spot-checked by a human on 5

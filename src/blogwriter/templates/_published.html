@@ -1,0 +1,9 @@
+{% set pub = v.published %}
+<section class="block" id="published">
+<h2>On WordPress</h2>
+<p>{{ "Found there from an earlier run" if pub.reused else "Saved" }} as post {{ pub.wp_id }} on {{ pub.site }}, <b>{{ pub.status }}</b>.</p>
+<p><a class="button primary" href="{{ pub.preview|url }}" target="_blank" rel="noopener noreferrer">Preview the draft</a>
+<a class="button" href="{{ pub.edit|url }}" target="_blank" rel="noopener noreferrer">Edit it in WordPress</a></p>
+<p class="small">It's a draft: you set it live from WordPress, after looking at the preview.{% if v.approval and v.approval.effort %} Before approving, you changed {{ "%.1f"|format(v.approval.effort.share * 100) }}% of the writer's words.{% endif %}</p>
+{% if pub.notes %}<ul class="small">{% for n in pub.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+</section>

@@ -1,0 +1,15 @@
+{% set b = v.brief %}
+<details class="block" id="brief">
+<summary><h2>The research brief</h2> <span class="small">{{ b.sources|length }} sources, {{ b.facts|length }} facts</span></summary>
+<dl class="fields">
+<dt>Main keyword</dt><dd>{{ b.main_keyword }}</dd>
+<dt>Related</dt><dd>{{ b.keywords|map(attribute="text")|join(", ") or "-" }}</dd>
+<dt>Angle</dt><dd>{{ b.angle or "-" }}</dd>
+<dt>Readers</dt><dd>{{ b.audience }}</dd>
+</dl>
+<h3>Questions readers ask</h3>
+<ul>{% for q in b.questions %}<li>{{ q.text }}{% if q.risky %} <span class="tag">about a disease</span>{% endif %}{% if not q.facts %} <span class="small">(no source answers it)</span>{% endif %}</li>{% endfor %}</ul>
+<h3>Sources</h3>
+<ol class="sources">{% for s in b.sources %}<li><a href="{{ s.url|url }}" target="_blank" rel="noopener noreferrer">{{ s.title or s.url|host }}</a> <span class="small">{{ s.url|host }}</span> <span class="tier tier-{{ s.tier }}">tier {{ s.tier }}</span> <span class="small">{{ s.facts|length }} facts{% if s.flags %}; {{ s.flags|join(", ") }}{% endif %}</span></li>{% endfor %}</ol>
+{% if b.notes %}<ul class="small">{% for n in b.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+</details>

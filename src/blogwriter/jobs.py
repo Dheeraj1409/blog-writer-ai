@@ -236,6 +236,12 @@ async def finish(conn: psycopg.AsyncConnection, post: Post, output: Any) -> None
             " WHERE post_id = %s AND stage = %s",
             (Jsonb(output), post.post_id, post.stage),
         )
+        # A stage sent back (rewind) has the next stage's row already: it starts again now.
+        await conn.execute(
+            "UPDATE stage_runs SET started_at = now()"
+            " WHERE post_id = %s AND stage = %s AND finished_at IS NULL",
+            (post.post_id, after),
+        )
         if after in GATES:  # the wait for the person starts now
             await conn.execute(
                 "INSERT INTO stage_runs (post_id, stage) VALUES (%s, %s) ON CONFLICT DO NOTHING",
@@ -349,6 +355,37 @@ async def again(conn: psycopg.AsyncConnection, post_id: int) -> None:
         raise ValueError(f"post {post_id} isn't published or failed at publishing")
 
 
+async def rewind(conn: psycopg.AsyncConnection, post_id: int, to: Stage, *, gate: Stage) -> None:
+    """Sends a post waiting at GATE back to TO, an earlier stage, to run again: the person asked
+    for it at the approval (review.py: the outline planned again with a note, the draft checked
+    again after an edit). TO and every stage after it are unfinished again, but keep their last
+    output, which TO reads as its base (StageContext.last) and the page shows meanwhile. Their
+    saved steps stay, so the run pays only for what changed: the checkers' steps are keyed by
+    what they read. Call it inside the transaction that records what the person asked for."""
+    if to in GATES or STAGES.index(to) >= STAGES.index(gate):
+        raise ValueError(f"{to} isn't a stage before {gate}")
+    async with conn.transaction():
+        cur = await conn.execute(
+            "SELECT stage FROM posts WHERE post_id = %s AND state = 'waiting' FOR UPDATE",
+            (post_id,),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise ValueError(f"post {post_id} isn't waiting for an approval")
+        if row[0] != gate:
+            raise ValueError(f"post {post_id} waits at {row[0]}, not {gate}")
+        await conn.execute(
+            "UPDATE posts SET stage = %s, state = 'queued', attempts = 0, detail = NULL,"
+            " error = NULL, run_after = now(), updated_at = now() WHERE post_id = %s",
+            (to, post_id),
+        )
+        await conn.execute(
+            "UPDATE stage_runs SET finished_at = NULL, started_at = now()"
+            " WHERE post_id = %s AND stage = ANY(%s)",
+            (post_id, list(STAGES[STAGES.index(to) :])),
+        )
+
+
 async def cancel(conn: psycopg.AsyncConnection, post_id: int) -> None:
     """Stops a post. A worker running it finds out at its next lease renewal or write."""
     cur = await conn.execute(
@@ -421,6 +458,16 @@ class StageContext:
         if (row := await cur.fetchone()) is None:
             raise LookupError(f"post {self.post.post_id} has no finished {stage}")
         return row[0]
+
+    async def last(self, stage: Stage) -> Any:
+        """A stage's last output, finished or not (None: it has none): a stage sent back to run
+        again (rewind) reads what it made before."""
+        cur = await self.conn.execute(
+            "SELECT output FROM stage_runs WHERE post_id = %s AND stage = %s",
+            (self.post.post_id, stage),
+        )
+        row = await cur.fetchone()
+        return None if row is None else row[0]
 
     async def say(self, detail: str) -> None:
         """What the stage is doing now, shown in the post's status: "checking draft 2"."""
