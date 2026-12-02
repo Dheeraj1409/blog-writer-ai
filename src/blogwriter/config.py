@@ -1,6 +1,7 @@
 """Settings, from the environment and .env (see .env.example)."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr, model_validator
@@ -97,6 +98,19 @@ class Settings(BaseSettings):
     # Publishing (wordpress.py, publisher.py): a call to the brand's WordPress, at most. An image
     # upload is the slow one: WordPress makes its thumbnails before it answers.
     wordpress_timeout_s: float = 60.0
+
+    # Costs and their caps (costs.py). Each model call's cost comes from PRICES_FILE (the
+    # gateway's catalog, copied): what the model that answered charges per million tokens.
+    prices_file: Path = Path("prices.yaml")
+    # The spec caps a post at ₹60 for models and images together: $0.70 at ₹86 a dollar. A
+    # post can have its own (`blogwriter post budget`).
+    post_budget_usd: float = 0.70
+    # A month's model calls and images, every post's, eval runs' too: 4 posts is about $3 at
+    # the cap, an eval run of 20 posts up to $14. The gateway's monthly budget on the app is
+    # the hard stop for model calls; this one counts images too.
+    month_budget_usd: float = 20.0
+    budget_timezone: str = "Asia/Kolkata"  # where a month starts
+    inr_per_usd: float = 86.0  # for showing costs in rupees, as the spec states its cap
 
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead

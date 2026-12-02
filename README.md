@@ -26,7 +26,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Scorecard | Done (below): 11 SEO checks, the reading level, links, claim safety and the fixes by code; the voice judged against the brand's samples by one call; the final approval refused while fixes before publishing remain. llama3.2 can't grade voice: it ranks 2 of 12 pairs of its test set |
 | WordPress | Done (below): the approved post saved as a draft with its images, terms, featured image, excerpt and SEO fields; never twice, even when a reply is lost; what a failed run uploaded deleted once it fails for good; "Read next" links to the brand's live posts found at scoring; a local WordPress in Docker to try it on |
 | Review page | Done (below): the person's side in a browser (a new post, the outline to approve, edit or send back with a note, the draft sentence by sentence beside its sources, pictures to pick, edits checked again, the final approval with its edit effort); no JavaScript, local only, other sites' requests refused |
-| Production, README and demo | To do |
+| Production | Done (below): each call's cost and the caps that stop a post (per post, per month, an unknown cost), every attempt at a stage recorded, the trace and machine time on the CLI and the review page, the gateway's refusals not retried, a real worker killed mid-stage in a test and on the real stack |
+| README, sample posts and demo | To do |
 
 ## How a post moves
 
@@ -50,7 +51,8 @@ and runs the stage again, and the saved steps return their results instead of ru
 crash costs at most the step it was in.
 
 Every LLM call goes through the LLM gateway (`../llm_gateway`), tagged with its agent, and is
-recorded in `model_calls` with its post, stage, step and prompt version.
+recorded in `model_calls` with its post, stage, step, attempt, prompt version and cost; before
+it's made, the post's and the month's cost caps are checked (the Production section).
 
 ## Foundation decisions
 
@@ -67,13 +69,9 @@ recorded in `model_calls` with its post, stage, step and prompt version.
 | Model per agent | A setting per role (research, planner, writer, checker, judge): a gateway tier or a model id | The checkers and the judge should be a different model from the writer, or they grade their own model's work (Project 2's judge failed this way). `blogwriter check` warns when they're the same |
 | LLM calls | The gateway, through the `openai` SDK (`extra_body={"gateway": ...}`); `feature` = the agent, `user_id` = the brand | Budgets, rate limits, fallbacks, guardrails and per-agent cost without writing them again |
 | Streaming | Every call streams, and `gateway.chat` puts the reply together | The gateway gives a provider 60 s between bytes (HAProxy, 130 s). A reply that isn't streamed sends nothing until it's done, and a 500-token outline from llama3.2 on this CPU takes longer: the first outlines failed with a 504 three times each, and the gateway's circuit breaker then took the model out of rotation. Streamed, the limits apply between tokens. The gateway caches and replays streams too, with the same headers, so nothing is lost; no change to the gateway |
-| Trace | `model_calls`: post, stage, step, agent, prompt name and version, model asked for and the one that answered, tokens, time, the gateway's request id, error | The spec asks for prompt version, model, tokens, cost and time per agent step. The gateway can't record the post or step, so we do, and the request id joins the two |
-| Monthly cost cap | The gateway's monthly budget on the `blogwriter` app | Already built and enforced there |
+| Trace | `model_calls`: post, stage, step, attempt, agent, prompt name and version, model asked for and the one that answered, tokens, cost, time, the gateway's request id, error | The spec asks for prompt version, model, tokens, cost and time per agent step. The gateway can't record the post or step, so we do, and the request id joins the two |
+| Cost caps | Per post and per month, checked here before each call (the Production section); the gateway's monthly budget on the `blogwriter` app stays as the hard stop for model calls | The gateway's budget can't see a post, or the images, which never go through it |
 | Migrations | Plain SQL files, applied in order by `blogwriter migrate` | No ORM, so no Alembic |
-
-Open: the gateway computes each call's cost but doesn't return it, so `model_calls.cost_usd` is
-empty and the per-post cost cap (₹60) can't be enforced yet. The fix is in the gateway: return the
-cost in a response header.
 
 All the tiers are the local llama3.2 for now. That's enough to wire things up, but not for the
 spec's quality, speed or Hinglish targets, which need a hosted model in the gateway.
@@ -909,13 +907,96 @@ Open:
   brand's call.
 - Scheduled publishing and social post drafts are v2 in the spec.
 
+## Production
+
+What it takes to leave the worker running: what each post costs and the caps that stop it, a
+record of every attempt at every stage, the trace a person reads, and what a crash costs.
+
+```mermaid
+flowchart LR
+    C[a stage's model call<br/>or its images] --> K{the post and the month<br/>under their caps?<br/>every cost known?}
+    K -- no --> F[the post fails at once:<br/>OverBudget, with what to do]
+    K -- yes --> G[gateway] --> M[model_calls: step, attempt,<br/>prompt version, model, tokens,<br/>cost from prices.yaml, time]
+```
+
+```bash
+uv run blogwriter post show 4            # its cost against its cap, its machine time, its wait for a person
+uv run blogwriter post trace 4           # each stage: attempts, time, calls, tokens, cost; each attempt: worker, how it ended
+uv run blogwriter post trace 4 --calls   # and every call: step, agent, prompt@version, model, cache, tokens, cost, time
+uv run blogwriter post budget 4 1.50     # this post's own cap (`default`: back to POST_BUDGET_USD); then `retry 4`
+uv run blogwriter costs                  # this month's spend against its cap, by post and by agent
+uv run blogwriter check                  # also: whether each agent's model has a price, and the caps
+```
+
+The review page shows the cost against the cap and the machine time under each post's title, and
+each stage's attempts, calls, tokens and cost in a "Cost and time" panel.
+
+| Decision | Choice | Why |
+|---|---|---|
+| A call's cost | Worked out here when the call is recorded: its tokens at the price of the model that answered, from `prices.yaml` (a copy of the gateway's catalog). A reply from the gateway's cache costs nothing; a failed call has no tokens, so no cost | The gateway prices every call but doesn't send the price back. The right fix is the gateway returning it, in the stream's last chunk (a header leaves before the price is known): a Project 1 change. Until then the copy is checked by `blogwriter check`, and the file says to keep the two in step. Calls recorded before this topic were all llama3.2: the migration priced them the same way |
+| A post's cap | `POST_BUDGET_USD`, $0.70 (the spec's ₹60 at ₹86 a dollar), or the post's own (`post budget`). Checked before every model call and before images are paid for; over it, the post fails at once (`OverBudget`, permanent), its error saying how to raise the cap and retry | A post at its cap that retried would fail again, three times. Raising the cap and retrying starts from the saved steps, so nothing already paid for is paid again |
+| A month's cap | `MONTH_BUDGET_USD`, $20, over every post's calls and images and the calls for no post (brand setup, the labelled sets), in `BUDGET_TIMEZONE`'s calendar months (Asia/Kolkata). The gateway's monthly budget on the `blogwriter` app stays as the hard stop for model calls | The gateway's budget can't see images, which never go through it. Two caps that overlap: the gateway's holds even if this one's accounting is wrong. 4 posts a month is about $3 at the post cap; an eval run of 20 can cost up to $14 |
+| A cost that can't be known | A call answered by a model `prices.yaml` doesn't list stops its post at the next call | A cap that can't count can't hold (the gateway refuses to route to an unpriced model for the same reason). A fallback to a new model shows on the first post, not at the end of the month |
+| When the caps are checked | Before each call, against what's recorded | A call in flight isn't counted until it ends, so a post can go past its cap by the calls it had in flight: a fraction of a cent on a text model. Reserving an estimate before each call and settling after (what the gateway does) would close that gap, at the price of guessing each reply's length; not worth it at 2-4 posts a month |
+| Images and the caps | They spend the image budget or what the post's and the month's caps leave, whichever is less: fewer options first, then fewer pictures | The image budget is a share of the post's cap, not money on top of it |
+| The gateway's refusals | A spent budget (429 `budget_exceeded`), a key it refuses (401, 403), a request it won't take (400: a guardrail, a prompt past the context) fail the post at once. A rate limit, a timeout, an outage are retried with back-off | Each retry of a refusal gets the same answer. Before this topic they were retried three times |
+| Attempts | Each lease is a row in `attempts`: the worker (host:pid), its start, its last renewal, its end and how it ended (done, failed, lost, released) and the error. A dead worker can't close its own: the worker that takes the post over closes it as lost at its last sign of life (its last renewal, saved step or recorded call, whichever came last) | A crash shows in the trace as what it was, with the work the dead worker did. The first real crash trial below closed it at the last renewal, and the step the worker saved 3 s later belonged to no attempt |
+| Machine time | The attempts added up: not the hours a post waits for a person or in a retry's back-off. The wait at the approvals is shown beside it | The spec's speed target is machine time: "under 10 minutes of machine time, plus about 15 minutes of human review" |
+| The trace | `post trace` and the review page's panel, from `model_calls`, `attempts` and `steps`; an attempt's calls and steps are what its stage recorded from its start to the next attempt's | The spec: "every agent step records its prompt version, model, tokens, cost and time; the user can see which source supported which sentence". The second half was the review page already (Topic 13) |
+| The crash test | `tests/test_crash.py` runs a real worker process on the draft stage, kills it with SIGKILL after 4 steps, and lets another worker take the post over | `test_worker.py` tests the takeover with stand-in stages in one process. This one has the real stage, a real process death (no handler runs, nothing is handed back) and the lease running out |
+| Eval runs | Each post's cost and machine time (its base run's research included), and the run's median, maximum and share under 10 minutes | Cost and speed are two of the spec's targets on the 20 topics. Cache hits there were compared with `hit`, a value the gateway never sends, so they always read 0: fixed |
+
+### Real runs
+
+**A crash on the real stack** (2026-12-02, the gateway and llama3.2, on a copy of the dev
+database): post 4 was sent back to its draft stage with the last three claim checks of its
+second round deleted, and made an eval post on the copy so its calls skipped the gateway's
+cache. A worker started, saved one claim check (12.6 s), and was killed with `kill -9` 5 s into
+the next call. The post stayed leased to the dead worker; its 60 s lease ran out 41 s later; a
+second worker took it over and finished the stage in 32.6 s, asking only for the check the dead
+worker was in the middle of and the one after it. The other 103 steps were read back. The trace:
+
+```
+  draft #1 by …:1477859: lost after 13.6 s; 1 steps, 102 steps saved before it; 1 calls, $0.00005
+      its worker stopped renewing the lease (it died, or stalled)
+  draft #2 by …:1481397: done after 32.6 s; 2 steps, 103 steps saved before it; 2 calls, $0.00011
+```
+
+What the crash cost: one call in flight (5 s of CPU) and the wait for the lease. The first trial
+found the bug above (the dead worker's step after its last renewal counted for no attempt) and a
+second: an approval sent back still counted as time waiting for a person.
+
+**Cost.** Post 4 so far: 136 calls, 123,415 tokens in and 30,992 out, $0.0092 (₹0.79) at the
+gateway's llama3.2 price; its placeholder images are free. Money isn't what a post on llama3.2
+runs out of. The same tokens at $0.40 per million in and $1.60 out would cost about $0.10, plus
+$0.23 for 15 images at $0.015: about ₹28. At $2.50 and $10 per million the text alone is $0.62,
+and with the images the post would stop at its cap during the draft stage. Those token counts
+include Topic 9's two rounds of rewrites of every part and their re-checks (70 calls) by a 3B
+model; a stronger writer should need fewer.
+
+**Speed.** Post 4's calls took 67 minutes of model time on this laptop's CPU: research 6, the
+outline 7 (three of its four calls timed out), the draft 52 (writing, checking, two rounds of
+rewrites), the score 2. The spec's 10 minutes needs a hosted model, whose calls also run at once
+(`WRITER_CALLS_AT_ONCE`, `CHECKER_CALLS_AT_ONCE`, `RESEARCH_CALLS_AT_ONCE`, all 1 here). Posts
+that ran before this topic have no attempts, so their machine time isn't known; `post trace`
+names those stages instead of counting them as 0.
+
+Open:
+- **The gateway returning each call's cost** (a Project 1 change) would retire `prices.yaml`.
+- **Caps per brand**: the month's cap is the installation's. A second brand would want its own.
+- **Overshoot by calls in flight**: a reservation before each call would close it.
+- **A dead worker is found when its lease runs out** (60 s). A shorter lease finds it sooner,
+  with more renewals and more risk of taking over a worker that was only slow.
+- **Structured logs and alerts**: the worker logs plain lines; nothing tells a person that a post
+  failed except the post's page and `post list`.
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
 
 | Set | What it holds | What it measures |
 |---|---|---|
-| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline, the draft, its checks and pictures (the F2, F3, F4 and F6 checklists below), and the scorecard (the SEO checklist, voice, claim safety); cost once the gateway returns it |
+| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline, the draft, its checks and pictures (the F2, F3, F4 and F6 checklists below), and the scorecard (the SEO checklist, voice, claim safety); what each post cost and the machine time it took |
 | `factcheck.yaml` | 12 parts of a post (6 English, 6 Hinglish): the source lines a fact-checker is shown, real quotes from the dev briefs (a line of soy figures and lines in Hindi among them), and 75 sentences labelled supported, partly, unsupported or not a fact | The fact-checker before its score is trusted: false Supported (a failing sentence passed), false failures, facts it calls not a fact; with the model's own verdicts beside the audited ones |
 | `voice.yaml` | 13 texts: the brand's 4 samples, a rewrite of each near its voice and one far from it (the same post in a generic, academic, salesy or formal-Hindi voice), and post 4's draft; a `human` rating (1-5) on each for the person to fill | The voice-match judge: whether it ranks sample > near > far (12 pairs; no ratings needed), its mean by kind, and, once items are rated, how often it lands within a point of the person (the spec's 85%) |
 | `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
@@ -1014,17 +1095,19 @@ Open:
   key; the gate gets the topic checks with that run.
 - Still to come, each with its stage: the 5-post spot-check of fact support (the tool is
   built, Topic 8; it needs posts and a person), voice match against the user's 20
-  ratings (the judge and its set are built, Topic 11; it needs ratings), edit effort (`eval edits`, Topic 13; it needs posts a person approved), cost per post (once the gateway returns cost) and
-  time (Topic 14).
+  ratings (the judge and its set are built, Topic 11; it needs ratings), edit effort (`eval edits`,
+  Topic 13; it needs posts a person approved). Cost per post and machine time are scored on every
+  eval run (Topic 14); they need a full run too.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links and "Read next", claim safety, the fixes, `review.py` the person's actions at the approvals and the edit effort, `app.py` the review page (`templates/`, `static/`), `publisher.py` the publish stage: marks, images and the draft made once, the HTML, what a failed run left, `wordpress.py` the WordPress REST client, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `costs.py` each call's cost, the post's and the month's caps, `trace.py` a post's attempts, calls, machine time and cost, and the month's spend, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links and "Read next", claim safety, the fixes, `review.py` the person's actions at the approvals and the edit effort, `app.py` the review page (`templates/`, `static/`), `publisher.py` the publish stage: marks, images and the draft made once, the HTML, what a failed run left, `wordpress.py` the WordPress REST client, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `prices.yaml` | What each model the gateway answers with costs per million tokens: a copy of the gateway's catalog, for each call's cost |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`, `voice.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), publishing to a fake WordPress (the draft with its images, terms and fields, run again with nothing sent, replies lost after WordPress did the work, a post failing for good and its images deleted, a refusal, placeholders and eval posts refused, a site without the SEO plugin or the terms, the login check, a failed run's images listed and cleaned; the HTML escaped; "Read next"), the review (a post sent back keeping its output, the outline planned again for a note and kept when the reply isn't usable, an edit read at once, checked again for what changed and approved with its effort, fact checks merged, the page: hosts and other sites refused, a new post, the outline and the draft reviewed, edited and approved, web text escaped), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), publishing to a fake WordPress (the draft with its images, terms and fields, run again with nothing sent, replies lost after WordPress did the work, a post failing for good and its images deleted, a refusal, placeholders and eval posts refused, a site without the SEO plugin or the terms, the login check, a failed run's images listed and cleaned; the HTML escaped; "Read next"), the review (a post sent back keeping its output, the outline planned again for a note and kept when the reply isn't usable, an edit read at once, checked again for what changed and approved with its effort, fact checks merged, the page: hosts and other sites refused, a new post, the outline and the draft reviewed, edited and approved, web text escaped), costs and caps (each call's cost, a cache hit free, a post over its cap stopped at its next call and resumed once raised, the month's cap with last month's spend left out, a call of unknown cost, the gateway's budget refusal not retried, the images held to the post's cap, each attempt recorded and a dead worker's closed at its last renewal, the trace and the month as the CLI shows them), a real crash (a worker process running the draft stage killed with SIGKILL and taken over, nothing it saved asked again), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888; with `--profile wordpress`, a local WordPress 7.1.5 on 127.0.0.1:8090, its MariaDB and WP-CLI |
 | `wordpress/` | `setup.sh` sets up the local WordPress for a brand; `blogwriter-seo.php` lets the REST API write the SEO plugins' meta description (a must-use plugin on the local site) |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
@@ -1066,6 +1149,8 @@ uv run blogwriter post images 1    # its pictures; pick with post pick: the Imag
 uv run blogwriter post score 1     # its scorecard and fixes, then approve: the Scorecard section
 uv run blogwriter post publish 1   # once published: the draft's preview link
 uv run blogwriter serve            # or all of it in a browser: http://127.0.0.1:8095
+uv run blogwriter post trace 1     # each attempt, call, its time and cost: the Production section
+uv run blogwriter costs            # this month's spend against its cap
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

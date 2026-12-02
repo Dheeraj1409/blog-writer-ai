@@ -12,7 +12,11 @@ blogwriter web search   search the web as the research agent does: what it sees,
 blogwriter web read     read a page as the research agent does: the text kept, tier, flags
 blogwriter post new     queue a post: a topic, a language, a length
 blogwriter post list    the posts and their status
-blogwriter post show    one post: its stages, steps and model calls
+blogwriter post show    one post: its stages, steps and model calls, its cost against its cap,
+                        its machine time and its wait for a person
+blogwriter post trace   each attempt at each stage: its worker, time, steps, calls, cost, how it
+                        ended (--calls: every model call, with its prompt version)
+blogwriter post budget  give a post its own cost cap (`default`: back to POST_BUDGET_USD)
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
 blogwriter post draft   a post's draft: words, citations, gaps, issues, its checks, its rounds of
@@ -36,6 +40,7 @@ blogwriter approve      approve the outline (--outline FILE: as edited), or the 
 blogwriter replan       send the outline back to the planner with a note (--note)
 blogwriter serve        the review page: posts, outlines, drafts sentence by sentence with their
                         sources, pictures to pick, edits checked again, approvals (127.0.0.1:8095)
+blogwriter costs        this month's spend against its cap: by post and by agent
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
@@ -75,6 +80,7 @@ from blogwriter import (
     brand,
     claimcheck,
     claims,
+    costs,
     crypto,
     db,
     evals,
@@ -89,6 +95,7 @@ from blogwriter import (
     review,
     scorecard,
     search,
+    trace,
     voicematch,
     web,
     wordpress,
@@ -149,6 +156,12 @@ def main() -> None:
     listed.add_argument("--evals", action="store_true", help="eval runs' posts too")
     show = actions.add_parser("show", help="one post's stages, steps and model calls")
     show.add_argument("post_id", type=int)
+    traced = actions.add_parser("trace", help="each attempt at each stage, its calls and cost")
+    traced.add_argument("post_id", type=int)
+    traced.add_argument("--calls", action="store_true", help="every model call")
+    capped = actions.add_parser("budget", help="give a post its own cost cap")
+    capped.add_argument("post_id", type=int)
+    capped.add_argument("usd", help="the cap in US dollars, or `default` for POST_BUDGET_USD")
     shown = actions.add_parser("brief", help="a post's research brief, its quotes checked")
     shown.add_argument("post_id", type=int)
     shown.add_argument("--json", action="store_true", help="the brief as JSON")
@@ -210,6 +223,7 @@ def main() -> None:
     replanning = commands.add_parser("replan", help="send the outline back with a note")
     replanning.add_argument("post_id", type=int)
     replanning.add_argument("--note", required=True, help="what to change, in a sentence or two")
+    commands.add_parser("costs", help="this month's spend against its cap")
     serving = commands.add_parser("serve", help="the review page")
     serving.add_argument("--host", default="127.0.0.1", help="default 127.0.0.1: this computer")
     serving.add_argument("--port", type=int, help="default 8095")
@@ -281,6 +295,7 @@ def main() -> None:
         "approve": _approve,
         "replan": _replan,
         "serve": _serve,
+        "costs": _costs,
         "retry": _retry,
         "cancel": _cancel,
         "worker": _worker,
@@ -311,6 +326,20 @@ async def _check(settings: Settings, args: argparse.Namespace) -> int:
     for role in ROLES:
         requested = settings.model_for(role)
         print(f"     {role:<9} {requested} -> {answered[requested] or 'failed'}")
+    prices = costs.load(settings.prices_file)
+    for model in sorted({m for m in answered.values() if m is not None}):
+        price = prices.of(model)
+        ok = _report(
+            f"price {model}",
+            price is not None,
+            f"${price.input}/M tokens in, ${price.output}/M out" if price is not None
+            else f"not in {settings.prices_file}: a post's call to it stops the post",
+        ) and ok  # fmt: skip
+    post_cap, month_cap = settings.post_budget_usd, settings.month_budget_usd
+    print(
+        f"     caps      ${post_cap:.2f} a post ({costs.rupees(post_cap, settings)}),"
+        f" ${month_cap:.2f} a month ({settings.budget_timezone})"
+    )
     if settings.image_provider == "placeholder":
         print(
             "warn images: placeholders, drawn here (set IMAGE_PROVIDER, IMAGE_API_KEY and"
@@ -575,9 +604,26 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _publish(conn, args.post_id, again=args.again)
         elif args.action == "wordpress":
             return await _on_site(conn, settings, args.post_id, clean=args.clean)
+        elif args.action == "trace":
+            return await _trace(conn, settings, args.post_id, every=args.calls)
+        elif args.action == "budget":
+            usd = None if args.usd == "default" else _dollars(args.usd)
+            await costs.set_cap(conn, args.post_id, usd)
+            spend = await costs.spent(conn, args.post_id, settings)
+            print(
+                f"post {args.post_id}: cap ${spend.post_cap:.2f}"
+                f" ({costs.rupees(spend.post_cap, settings)}), spent ${spend.post_usd:.4f}"
+            )
         else:
-            await _show(conn, args.post_id)
+            await _show(conn, settings, args.post_id)
     return 0
+
+
+def _dollars(text: str) -> float:
+    try:
+        return float(text.removeprefix("$"))
+    except ValueError:
+        raise ValueError(f"{text!r} isn't an amount in dollars") from None
 
 
 async def _brief(conn: psycopg.AsyncConnection, post_id: int, *, as_json: bool) -> int:
@@ -1089,7 +1135,7 @@ def _print_sources(d: writer.Draft, b: briefs.Brief) -> None:
         print()
 
 
-async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
+async def _show(conn: psycopg.AsyncConnection, settings: Settings, post_id: int) -> None:
     post = await jobs.get(conn, post_id)
     if post is None:
         raise ValueError(f"no post {post_id}")
@@ -1115,6 +1161,9 @@ async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
         print(f"error:   {post.error}")
     if post.stage == "publish" and post.state == "done":
         print(f"preview: {(await pipeline.published(conn, post_id)).preview}")
+    t = await trace.of(conn, post_id)
+    print(_cost_line(await costs.spent(conn, post_id, settings), t, settings))
+    print(_time_line(t))
     if edits := await review.revisions(conn, post_id):
         checked = await pipeline.drafted(conn, post_id, last=True)
         effort = await review.effort_of(conn, post_id, checked.draft)
@@ -1135,6 +1184,108 @@ async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
             f"{role:<12} {n:>6} {failed:>7} {tokens_in or 0:>10} {tokens_out or 0:>8}"
             f" {ms / 1000:>8.1f} {'?' if cost is None else f'{cost:.4f}':>8}"
         )
+
+
+def _cost_line(spend: costs.Spend, t: trace.Trace, settings: Settings) -> str:
+    unknown = f"; {t.unpriced} calls of unknown cost" if t.unpriced else ""
+    images = f" ({t.images} images ${t.images_usd:.4f})" if t.images_usd else ""
+    return (
+        f"cost:    ${spend.post_usd:.4f}{images} of its ${spend.post_cap:.2f} cap"
+        f" ({costs.rupees(spend.post_usd, settings)} of {costs.rupees(spend.post_cap, settings)})"
+        + unknown
+    )
+
+
+def _time_line(t: trace.Trace) -> str:
+    """Machine time against the spec's 10 minutes, and the wait for a person."""
+    if not t.attempts:
+        return "time:    not recorded (the post ran before attempts were)"
+    crashes = f"; {t.crashes} attempts lost (a crash, a stall, a cancel)" if t.crashes else ""
+    unknown = (
+        f" ({', '.join(t.unrecorded)} ran before attempts were recorded: not counted)"
+        if t.unrecorded else ""
+    )  # fmt: skip
+    return (
+        f"time:    {trace.took(t.machine_s)} of machine time{unknown} (the spec: under 10 min),"
+        f" {trace.took(t.waited_s)} waiting for a person{crashes}"
+    )
+
+
+async def _trace(
+    conn: psycopg.AsyncConnection, settings: Settings, post_id: int, *, every: bool
+) -> int:
+    post = await jobs.get(conn, post_id)
+    if post is None:
+        raise ValueError(f"no post {post_id}")
+    t = await trace.of(conn, post_id)
+    print(f"post {post_id} · {jobs.status(post)} ({post.state})")
+    print(_cost_line(await costs.spent(conn, post_id, settings), t, settings))
+    print(_time_line(t))
+    print(
+        f"\n{'stage':<16} {'attempts':>8} {'time':>13} {'calls':>6} {'failed':>6} {'hits':>5}"
+        f" {'tokens in':>10} {'out':>8} {'cost $':>9}"
+    )
+    for s in t.stages:
+        took = trace.took(s.seconds) + (" wait" if s.stage in jobs.GATES else "")
+        cost = f"{s.cost_usd:.4f}" + ("?" if s.unpriced else "")
+        print(
+            f"{s.stage:<16} {s.attempts:>8} {took:>13} {s.calls:>6} {s.failed:>6}"
+            f" {s.cache_hits:>5} {s.tokens_in:>10,} {s.tokens_out:>8,} {cost:>9}"
+        )
+    if t.attempts:
+        print("\nattempts")
+    for a in t.attempts:
+        ended = a.outcome or "running"
+        resumed = f", {a.steps_before} steps saved before it" if a.steps_before else ""
+        cost = sum(c.cost_usd or 0 for c in a.calls)
+        print(
+            f"  {a.stage} #{a.n} by {a.worker} at {a.started_at.astimezone():%d %b %H:%M:%S}:"
+            f" {ended} after {trace.took(a.seconds)}; {a.steps_made} steps{resumed};"
+            f" {len(a.calls)} calls, ${cost:.5f}"
+        )
+        if a.error:
+            print(f"      {a.error[:160]}")
+        if every:
+            for c in a.calls:
+                print("      " + _call_line(c))
+    loose = [c for c in t.calls if not any(c in a.calls for a in t.attempts)]
+    if every and loose:
+        print("\ncalls in no recorded attempt (made before attempts were recorded)")
+        for c in loose:
+            print("  " + _call_line(c))
+    return 0
+
+
+def _call_line(c: trace.Call) -> str:
+    cost = "?" if c.cost_usd is None else f"${c.cost_usd:.5f}"
+    what = f"{c.stage}/{c.step or '-'}"
+    tokens = f"{c.tokens_in or 0:,} in {c.tokens_out or 0:,} out"
+    end = f"  ERROR {c.error[:80]}" if c.error else ""
+    return (
+        f"{what:<34} {c.role:<8} {c.prompt}@{c.version:<4} {c.model or '-':<10}"
+        f" {c.cache or '-':<9} {tokens:<20} {cost:>9} {c.ms / 1000:>6.1f} s{end}"
+    )
+
+
+async def _costs(settings: Settings, args: argparse.Namespace) -> int:
+    async with await db.connect(settings.database_url) as conn:
+        m = await trace.month(conn, settings)
+    share = m.usd / m.cap if m.cap else 0
+    print(
+        f"{m.start.astimezone():%B %Y} ({settings.budget_timezone}): ${m.usd:.4f}"
+        f" ({costs.rupees(m.usd, settings)}) of the ${m.cap:.2f} cap, {share:.1%};"
+        f" images ${m.images_usd:.4f}"
+    )
+    if m.by_post:
+        print(f"\n{'post':>5} {'cost $':>9}  topic")
+    for post_id, topic, usd in m.by_post:
+        label = "-" if post_id is None else str(post_id)
+        print(f"{label:>5} {usd:>9.4f}  {topic or '(brand setup, eval sets)'}")
+    if m.by_role:
+        print(f"\n{'agent':<10} {'calls':>6} {'cost $':>9}")
+    for role, n, usd in m.by_role:
+        print(f"{role:<10} {n:>6} {usd:>9.4f}")
+    return 0
 
 
 def _took(started: datetime, finished: datetime) -> str:
@@ -1254,7 +1405,7 @@ async def _eval(settings: Settings, args: argparse.Namespace) -> int:
             print("the worker runs them: `blogwriter worker --drain`; then `blogwriter eval score`")
         elif args.action == "score":
             run = await evals.score_topics(conn, args.name, evals.load_topics())
-            _print_topics_run(run)
+            _print_topics_run(run, settings)
             print(f"saved {evals.save(run)}")
         else:
             for name, base, states in await evals.runs(conn):
@@ -1531,13 +1682,24 @@ def _eval_spotcheck(files: list[Path]) -> int:
     return 1 if problems else 0
 
 
-def _print_topics_run(run: dict) -> None:
+def _print_topics_run(run: dict, settings: Settings) -> None:
     s = run["summary"]
     states = ", ".join(f"{n} {state}" for state, n in s["states"].items())
     print(f"run {run['name']}: {s['items']} posts ({states})" + (
         f", research from {run['base']}" if run["base"] else ""
     ))  # fmt: skip
     print("models: " + ", ".join(f"{r} {'/'.join(m)}" for r, m in run["models"].items()))
+    if (p := s.get("production", {"posts": 0}))["posts"]:
+        median, top = p["cost_usd_median"], p["cost_usd_max"]
+        cap = settings.post_budget_usd
+        print(
+            f"production: {p['posts']} posts to the final approval; cost ${median:.4f} a post"
+            f" ({costs.rupees(median, settings)}), at most ${top:.4f}, against a ${cap:.2f} cap"
+            f" ({costs.rupees(cap, settings)}); machine time {p['machine_minutes_median']} min a"
+            f" post, at most {p['machine_minutes_max']}, {p['under_10_minutes']} under 10 min;"
+            f" {p['attempts_lost']} attempts lost"
+            + (f"; {p['unpriced_calls']} calls of unknown cost" if p["unpriced_calls"] else "")
+        )
     r = s["research"]
     if not r["briefs"]:
         print("research: no finished briefs yet")

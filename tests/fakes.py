@@ -71,22 +71,28 @@ def fake_gateway(
     requests: list[dict],
     *,
     status: int = 200,
+    code: str | None = None,
     model: str = "llama3.2:latest",
     content: str = "ok",
     reply: Callable[[dict], str] | None = None,
     break_stream: bool = False,
+    cache: str = "miss",
 ) -> AsyncOpenAI:
     """An openai client whose gateway replies CONTENT, or what REPLY makes of the request body
-    (or STATUS with an error envelope), with the gateway's headers, and keeps each request
-    body in REQUESTS. A streamed request gets the reply as server-sent events, a few
+    (or STATUS with an error envelope, its CODE: budget_exceeded comes with the gateway's
+    x-should-retry: false), with the gateway's headers (x-gateway-cache: CACHE), and keeps each
+    request body in REQUESTS. A streamed request gets the reply as server-sent events, a few
     characters a chunk, usage in the last; BREAK_STREAM: an error event halfway instead."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         requests.append(body)
-        headers = {"x-request-id": f"req-{len(requests)}", "x-gateway-cache": "miss"}
+        headers = {"x-request-id": f"req-{len(requests)}", "x-gateway-cache": cache}
         if status != 200:
-            error = {"message": "upstream down", "type": "api_error", "param": None, "code": None}
+            message = "the app's monthly budget is spent" if code else "upstream down"
+            error = {"message": message, "type": "api_error", "param": None, "code": code}
+            if code == "budget_exceeded":
+                headers["x-should-retry"] = "false"
             return httpx.Response(status, json={"error": error}, headers=headers)
         if body.get("stream"):
             text = content if reply is None else reply(body)

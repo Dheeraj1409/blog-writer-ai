@@ -1,8 +1,9 @@
 """Every LLM call goes through the LLM gateway (../llm_gateway), over its OpenAI-compatible API.
 Each call names its agent (the gateway `feature`) and its brand (`user_id`), so the gateway's
 budgets, traces and dashboards show cost and latency per agent and per brand. Each call is also
-recorded here, in model_calls, with the post, stage, step and prompt version it was for: the
-gateway doesn't know those.
+recorded here, in model_calls, with the post, stage, step, attempt and prompt version it was
+for (the gateway doesn't know those), and its cost: the gateway prices each call but doesn't
+send the price back, so it's worked out here from the tokens and prices.yaml (costs.py).
 
 Every call streams, and the reply is put together here. The gateway gives a provider 60 s
 between bytes, and HAProxy in front of it 130 s; a reply that isn't streamed sends no byte
@@ -21,6 +22,7 @@ import psycopg
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionMessageParam
 
+from blogwriter import costs
 from blogwriter.config import Role, Settings
 
 # The agents' features, and `blogwriter check`'s.
@@ -41,6 +43,7 @@ class Call:
     post_id: int | None = None
     stage: str | None = None
     step: str | None = None
+    attempt: int | None = None  # the stage's attempt (posts.attempts)
 
 
 def make_client(settings: Settings, *, max_retries: int = 2) -> AsyncOpenAI:
@@ -63,11 +66,13 @@ async def chat(
     *,
     model: str,
     cache: Cache = "auto",
+    prices: costs.Prices | None = None,
     **params: Any,
 ) -> ChatCompletion:
     """One chat call through the gateway, streamed and put together, recorded in model_calls
-    whether it worked or not (CONN None: not recorded). Temperature 0 unless given:
-    reproducible, and the gateway caches only reproducible requests."""
+    whether it worked or not (CONN None: not recorded), with its cost at PRICES (None: unknown).
+    Temperature 0 unless given: reproducible, and the gateway caches only reproducible
+    requests."""
     params.setdefault("temperature", 0.0)
     gateway = {"user_id": call.user_id, "feature": call.role, "cache": cache}
     start = time.perf_counter()
@@ -90,6 +95,9 @@ async def chat(
         raise
     if conn is not None:
         usage = completion.usage
+        hit = raw.headers.get("x-gateway-cache")
+        tokens_in = usage.prompt_tokens if usage else None
+        tokens_out = usage.completion_tokens if usage else None
         await _record(
             conn,
             call,
@@ -97,9 +105,10 @@ async def chat(
             _ms(start),
             answered_by=completion.model,
             request_id=request_id,
-            cache=raw.headers.get("x-gateway-cache"),
-            input_tokens=usage.prompt_tokens if usage else None,
-            output_tokens=usage.completion_tokens if usage else None,
+            cache=hit,
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            cost_usd=costs.of_call(prices, completion.model, hit, tokens_in, tokens_out),
         )
     return completion
 
@@ -151,17 +160,19 @@ async def _record(
     cache: str | None = None,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
+    cost_usd: float | None = None,
     error: str | None = None,
 ) -> None:
-    """cost_usd stays null: the gateway computes each call's cost but doesn't send it back yet."""
+    """COST_USD None: unknown (no price for the model), or a failed call."""
     await conn.execute(
-        "INSERT INTO model_calls (post_id, stage, step, role, prompt, prompt_version, requested,"
-        " model, request_id, cache, input_tokens, output_tokens, ms, error)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO model_calls (post_id, stage, step, attempt, role, prompt, prompt_version,"
+        " requested, model, request_id, cache, input_tokens, output_tokens, cost_usd, ms, error)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             call.post_id,
             call.stage,
             call.step,
+            call.attempt,
             call.role,
             call.prompt,
             call.version,
@@ -171,6 +182,7 @@ async def _record(
             cache,
             input_tokens,
             output_tokens,
+            cost_usd,
             ms,
             error,
         ),

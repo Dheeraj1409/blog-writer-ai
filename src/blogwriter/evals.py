@@ -5,10 +5,11 @@ after every prompt or model change (the spec). `queue` makes an eval run: each t
 ordinary post, tagged with the run, that the ordinary worker runs, so an eval measures the
 pipeline as it really runs. An eval post's outline is approved without a person, it's never
 published, and its model calls skip the gateway's cache (jobs.py). `score_topics` then scores
-what each stage made against the spec's rules for it: the brief (F2), the outline (F3) and the
-draft (F4) now, the checks and scorecard as those stages are built. A run can start from another
-run's briefs (BASE), so a change to a later stage is measured on the same research, without the
-web.
+what each stage made against the spec's rules for it: the brief (F2), the outline (F3), the
+draft (F4), its checks and pictures, and the scorecard (F7); and what each post cost and how much
+machine time it took (the spec's cost and speed targets: under ₹60, under 10 minutes). A run can
+start from another run's briefs (BASE), so a change to a later stage is measured on the same
+research, without the web.
 
 The fact-checker's set (evals/factcheck.yaml): 12 parts of a post with the source lines a
 checker is shown, each sentence labelled supported, partly, unsupported or not a fact.
@@ -53,6 +54,7 @@ from blogwriter import (
     brand,
     claimcheck,
     claims,
+    costs,
     factcheck,
     gateway,
     images,
@@ -61,6 +63,7 @@ from blogwriter import (
     pipeline,
     research,
     scorecard,
+    trace,
     voice,
     voicematch,
     writer,
@@ -686,6 +689,7 @@ async def score_topics(conn: psycopg.AsyncConnection, name: str, topics: TopicSe
                 "outline": await _outline(conn, post_id, slug, profile),
                 "draft": await _draft(conn, post_id),
                 "score": await _score(conn, post_id),
+                "production": await _production(conn, post_id, research_post),
             }
         )
     all_posts = [p[0] for p in posts] + [p[7] for p in posts if p[7] is not None]
@@ -985,23 +989,55 @@ def score_claim_check(checked: pipeline.Checked) -> dict:
 async def _stage_calls(
     conn: psycopg.AsyncConnection, post_id: int, stage: str, started: datetime, finished: datetime
 ) -> dict:
-    """The stage's time (STARTED to FINISHED: its first attempt to its end), and POST_ID's
-    model calls in it."""
+    """The stage's time (STARTED to FINISHED: its first attempt to its end, back-offs included;
+    machine_minutes: its attempts alone), and POST_ID's model calls in it."""
     cur = await conn.execute(
         "SELECT count(*), count(error), coalesce(sum(ms), 0), coalesce(sum(input_tokens), 0),"
-        " coalesce(sum(output_tokens), 0), count(*) FILTER (WHERE cache = 'hit')"
+        " coalesce(sum(output_tokens), 0), count(*) FILTER (WHERE cache = ANY(%s)),"
+        " coalesce(sum(cost_usd), 0)"
         " FROM model_calls WHERE post_id = %s AND stage = %s",
+        (list(costs.HITS), post_id, stage),
+    )
+    calls, failed, ms, tokens_in, tokens_out, hits, usd = await cur.fetchone()  # type: ignore[misc]
+    cur = await conn.execute(
+        "SELECT coalesce(sum(extract(epoch FROM coalesce(ended_at, alive_at) - started_at)), 0)"
+        " FROM attempts WHERE post_id = %s AND stage = %s",
         (post_id, stage),
     )
-    calls, failed, ms, tokens_in, tokens_out, hits = await cur.fetchone()  # type: ignore[misc]
+    (machine,) = await cur.fetchone()  # type: ignore[misc]
     return {
         "minutes": round((finished - started).total_seconds() / 60, 1),
+        "machine_minutes": round(float(machine) / 60, 1),
         "model_minutes": round(ms / 60_000, 1),
         "calls": calls,
         "failed_calls": failed,
         "cache_hits": hits,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
+        "cost_usd": round(float(usd), 6),
+    }
+
+
+async def _production(conn: psycopg.AsyncConnection, post_id: int, research_post: int) -> dict:
+    """What the post cost and the machine time it took, its brief's included when that came
+    from a base run's post (RESEARCH_POST); the time it waited for a person isn't machine time."""
+    t = await trace.of(conn, post_id)
+    usd, seconds = t.cost_usd, t.machine_s
+    if research_post != post_id:
+        base = await trace.of(conn, research_post)
+        for s in base.stages:
+            if s.stage == "research":
+                usd, seconds = usd + s.cost_usd, seconds + s.seconds
+    stages = {s.stage for s in t.stages}
+    return {
+        "cost_usd": round(usd, 6),
+        "unpriced_calls": t.unpriced,
+        "machine_minutes": round(seconds / 60, 1),
+        "attempts": len(t.attempts),
+        "attempts_lost": t.crashes,
+        # Got as far as the person's final approval: a whole post's cost and time, but the
+        # publishing (an eval post is never published).
+        "whole": "approve_final" in stages,
     }
 
 
@@ -1045,6 +1081,8 @@ def _summary(items: list[dict]) -> dict:
         lang: _draft_summary([i["draft"] for i in drafted if i["language"] == lang])
         for lang in ("en", "hinglish")
     }
+    whole = [i["production"] for i in items if i.get("production", {}).get("whole")]
+    out["production"] = _production_summary(whole)
     scored = [i for i in items if i.get("score") is not None]
     out["score"] = _score_summary([i["score"] for i in scored])
     out["score"]["by_language"] = {
@@ -1052,6 +1090,25 @@ def _summary(items: list[dict]) -> dict:
         for lang in ("en", "hinglish")
     }
     return out
+
+
+def _production_summary(ps: list[dict]) -> dict:
+    """The spec's cost (under ₹60 a post) and speed (under 10 minutes of machine time) over the
+    posts that reached the final approval."""
+    if not ps:
+        return {"posts": 0}
+    usd = [p["cost_usd"] for p in ps]
+    minutes = [p["machine_minutes"] for p in ps]
+    return {
+        "posts": len(ps),
+        "cost_usd_median": round(statistics.median(usd), 6),
+        "cost_usd_max": round(max(usd), 6),
+        "unpriced_calls": sum(p["unpriced_calls"] for p in ps),
+        "machine_minutes_median": round(statistics.median(minutes), 1),
+        "machine_minutes_max": max(minutes),
+        "under_10_minutes": _share(sum(m < 10 for m in minutes), len(ps)),
+        "attempts_lost": sum(p["attempts_lost"] for p in ps),
+    }
 
 
 def _score_summary(ss: list[dict]) -> dict:

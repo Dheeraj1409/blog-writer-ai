@@ -8,6 +8,7 @@ import time
 from collections.abc import Coroutine, Mapping
 from typing import Any
 
+import openai
 import psycopg
 from openai import AsyncOpenAI
 
@@ -83,9 +84,11 @@ async def run_stage(
             await jobs.release(conn, post)
             raise
         log.warning("post %s: lost the lease during %s; stopped", post.post_id, post.stage)
+        await jobs.lost(conn, post)
         return
     except jobs.LeaseLost:
         log.warning("post %s: lost the lease during %s; stopped", post.post_id, post.stage)
+        await jobs.lost(conn, post)
         return
     except Exception as e:
         log.exception("post %s: %s failed", post.post_id, post.stage)
@@ -94,7 +97,7 @@ async def run_stage(
                 conn,
                 post,
                 f"{type(e).__name__}: {e}",
-                permanent=isinstance(e, jobs.Permanent),
+                permanent=permanent(e),
                 max_attempts=settings.max_attempts,
                 backoff_s=settings.retry_backoff_s,
             )
@@ -107,8 +110,21 @@ async def run_stage(
         await jobs.finish(conn, post, output)
     except jobs.LeaseLost:
         log.warning("post %s: lost the lease before saving %s", post.post_id, post.stage)
+        await jobs.lost(conn, post)
         return
     log.info("post %s: %s done in %.1f s", post.post_id, post.stage, time.perf_counter() - start)
+
+
+def permanent(e: Exception) -> bool:
+    """Whether running the stage again can't help: a Permanent error, or a gateway refusal that
+    will say the same next time (the app's budget is spent, the key is wrong, the request is
+    one it won't take: a guardrail, a prompt past the model's context). A rate limit, a timeout
+    or a provider's outage is worth the retry."""
+    if isinstance(e, jobs.Permanent):
+        return True
+    if isinstance(e, openai.APIStatusError):
+        return e.code == "budget_exceeded" or e.status_code in (400, 401, 403, 404, 422)
+    return False
 
 
 async def _within(work: Coroutine[Any, Any, Any], seconds: float) -> Any:

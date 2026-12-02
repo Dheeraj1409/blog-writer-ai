@@ -2,6 +2,7 @@
 in model_calls (a real Postgres), failed calls included."""
 
 import json
+from decimal import Decimal
 
 import openai
 import psycopg
@@ -59,10 +60,30 @@ async def test_a_call_names_its_agent_and_brand_and_is_traced(
             "miss",
             12,
             1,
-            None,  # the gateway doesn't send the cost yet
+            Decimal("0.000001"),  # 13 tokens at llama3.2's $0.06/M (prices.yaml)
             None,
         )
     ]
+    cur = await conn.execute("SELECT attempt FROM model_calls")
+    assert await cur.fetchall() == [(1,)]  # the stage's first attempt
+
+
+async def test_a_cached_reply_costs_nothing_and_an_unknown_model_has_no_cost(
+    conn: psycopg.AsyncConnection,
+) -> None:
+    from blogwriter import costs
+
+    prices = costs.Prices({"llama3.2": costs.Price(input=1.0, output=2.0)})
+    assert costs.of_call(prices, "llama3.2:latest", "miss", 1000, 500) == 0.002
+    assert costs.of_call(prices, "llama3.2", "exact_hit", 1000, 500) == 0.0
+    assert costs.of_call(prices, "llama3.2", "semantic_hit", 1000, 500) == 0.0
+    assert costs.of_call(prices, "gpt-5", "miss", 1000, 500) is None
+    assert costs.of_call(None, "llama3.2", "miss", 1000, 500) is None
+
+    ctx = await _ctx(conn, fake_gateway([], model="unlisted-model"))
+    await ctx.chat(HELLO, role="writer", prompt="write", version="3")
+    cur = await conn.execute("SELECT model, cost_usd FROM model_calls")
+    assert await cur.fetchall() == [("unlisted-model", None)]
 
 
 async def test_a_failed_call_is_traced_too(conn: psycopg.AsyncConnection) -> None:

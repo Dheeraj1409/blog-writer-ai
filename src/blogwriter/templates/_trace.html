@@ -1,0 +1,30 @@
+{% set t = v.trace %}
+<details class="block">
+<summary><h2>Cost and time</h2> <span class="small">each stage's attempts, model calls, tokens and cost</span></summary>
+<table class="posts trace">
+<thead><tr><th>Stage</th><th>Attempts</th><th>Time</th><th>Calls</th><th>Failed</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr></thead>
+<tbody>
+{% for s in t.stages %}
+<tr>
+<td>{{ labels[s.stage] }}</td>
+<td>{{ s.attempts if s.stage not in gates else "" }}</td>
+<td>{{ s.seconds|took }}{% if s.stage in gates %} waiting for you{% endif %}</td>
+<td>{{ s.calls }}</td>
+<td>{{ s.failed }}</td>
+<td>{{ "{:,}".format(s.tokens_in) }}</td>
+<td>{{ "{:,}".format(s.tokens_out) }}</td>
+<td>${{ "%.4f"|format(s.cost_usd) }}{% if s.unpriced %} <span class="small">({{ s.unpriced }} unknown)</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% if t.images %}<p class="small">The writing stage's cost includes {{ t.images }} images, ${{ "%.4f"|format(t.images_usd) }}.</p>{% endif %}
+{% if t.attempts %}
+<ul class="small">
+{% for a in t.attempts %}
+<li>{{ labels[a.stage] }}, attempt {{ a.n }} by {{ a.worker }}: {{ a.outcome or "running" }} after {{ a.seconds|took }}; {{ a.steps_made }} steps saved{% if a.steps_before %}, {{ a.steps_before }} saved before it started{% endif %}; {{ a.calls|length }} model calls{% if a.error %}. {{ a.error }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+<p class="small">Every call with its prompt version, model, tokens, cost and time: <code>blogwriter post trace {{ v.post.post_id }} --calls</code></p>
+</details>

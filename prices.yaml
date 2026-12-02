@@ -1,0 +1,12 @@
+# What each model the gateway answers with costs: US dollars per million tokens, in and out.
+# A copy of the gateway's catalog (../llm_gateway/src/llm_gateway/routing/catalog.py), checked
+# 2026-12-02: keep the two in step. The gateway prices every call but doesn't send the price
+# back, so a call's cost is worked out here from its tokens (costs.py).
+#
+# A call answered by a model that isn't listed has no cost, and its post stops at its next call:
+# a cap that can't count can't hold. `blogwriter check` says which agents' models are listed.
+#
+# Ollama runs on our own hardware and bills nothing; the gateway prices its models at what a
+# hosted API charges for the same model, and so do we: llama3.2 at Together AI's $0.06/M.
+llama3.2: {input: 0.06, output: 0.06}
+gemma3:270m: {input: 0.01, output: 0.01}

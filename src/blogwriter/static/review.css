@@ -138,3 +138,4 @@ pre.markdown { white-space: pre-wrap; background: var(--wash); padding: 0.8rem; 
   .part { grid-template-columns: 1fr; }
   .fields { grid-template-columns: 1fr; }
 }
+.trace td { font-variant-numeric: tabular-nums; }

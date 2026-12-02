@@ -8,8 +8,18 @@ output instead of running. A crash costs at most the step it was in.
 
 A worker holds a post under a lease, renewed while the stage runs. If the worker stops renewing
 (it died), another one takes the post over once the lease runs out. Every write a worker makes
-checks its lease token, so one that lost the lease can't write over the new owner's work."""
+checks its lease token, so one that lost the lease can't write over the new owner's work.
 
+Each lease is an attempt, recorded in `attempts`: the worker, when it started, its last renewal,
+how it ended. A dead worker can't record its end; the worker that takes over closes its attempt
+as lost, at its last sign of life (a renewal, a saved step, a recorded call). A post's machine
+time is the sum of its attempts (trace.py).
+
+Every model call a stage makes is held to the post's and the month's cost caps first
+(costs.py): over one, the stage fails at once (OverBudget), with what to do about it."""
+
+import os
+import socket
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from contextvars import ContextVar
@@ -23,7 +33,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
-from blogwriter import brand, gateway
+from blogwriter import brand, costs, gateway
 from blogwriter.config import Role, Settings
 
 # In order. Keep in step with the CHECK on posts.stage.
@@ -54,6 +64,15 @@ class LeaseLost(Exception):
 class Permanent(Exception):
     """A failure that running the stage again won't fix (over budget, bad input): the post
     fails now instead of retrying."""
+
+
+class OverBudget(Permanent):
+    """The post or the month has spent its cap, or the post's cost can't be known (costs.py)."""
+
+
+def me() -> str:
+    """This worker, as its attempts record it."""
+    return f"{socket.gethostname()}:{os.getpid()}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,12 +167,18 @@ async def list_all(conn: psycopg.AsyncConnection, *, evals: bool = False) -> lis
 
 
 async def claim(
-    conn: psycopg.AsyncConnection, stages: Iterable[Stage], *, lease_s: float, max_attempts: int
+    conn: psycopg.AsyncConnection,
+    stages: Iterable[Stage],
+    *,
+    lease_s: float,
+    max_attempts: int,
+    worker: str | None = None,
 ) -> Post | None:
     """Takes the oldest post at one of STAGES that is queued (and past its back-off), or whose
-    worker's lease ran out, and leases it. SKIP LOCKED: workers claiming at once get different
-    posts. A post past MAX_ATTEMPTS fails instead (crashes count, so a stage that kills its
-    worker every time can't loop forever), and the next one is tried."""
+    worker's lease ran out, and leases it: a new attempt, by WORKER (default: this process).
+    SKIP LOCKED: workers claiming at once get different posts. A post taken over has its dead
+    worker's attempt closed as lost. A post past MAX_ATTEMPTS fails instead (crashes count, so a
+    stage that kills its worker every time can't loop forever), and the next one is tried."""
     stages = list(stages)
     while True:
         async with conn.transaction():
@@ -178,11 +203,21 @@ async def claim(
             post = await cur.fetchone()
             if post is None:
                 return None
+            # The post is ours now, so an attempt still open on it is a worker that stopped
+            # renewing.
+            await _close_dead(
+                conn, post.post_id, "its worker stopped renewing the lease (it died, or stalled)"
+            )
             if post.attempts <= max_attempts:
                 await conn.execute(
                     "INSERT INTO stage_runs (post_id, stage) VALUES (%s, %s)"
                     " ON CONFLICT DO NOTHING",  # its first attempt, or one after a crash
                     (post.post_id, post.stage),
+                )
+                await conn.execute(
+                    "INSERT INTO attempts (lease_token, post_id, stage, n, worker)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    (post.lease_token, post.post_id, post.stage, post.attempts, worker or me()),
                 )
                 return post
             last = post.error or "the worker stopped without recording an error (a crash?)"
@@ -197,6 +232,24 @@ async def claim(
             )
 
 
+async def _close_dead(conn: psycopg.AsyncConnection, post_id: int, error: str) -> None:
+    """Closes POST_ID's open attempt as lost, at its worker's last sign of life: its last lease
+    renewal, step saved or call recorded, whichever came last (a renewal comes every third of
+    the lease; a step can come in between)."""
+    await conn.execute(
+        """
+        UPDATE attempts a SET outcome = 'lost', error = %s, ended_at = greatest(
+            a.alive_at,
+            (SELECT max(s.finished_at) FROM steps s WHERE s.post_id = a.post_id
+               AND s.stage = a.stage AND s.finished_at >= a.started_at),
+            (SELECT max(c.created_at) FROM model_calls c WHERE c.post_id = a.post_id
+               AND c.stage = a.stage AND c.created_at >= a.started_at))
+        WHERE a.post_id = %s AND a.ended_at IS NULL
+        """,
+        (error, post_id),
+    )
+
+
 async def renew(conn: psycopg.AsyncConnection, post: Post, lease_s: float) -> bool:
     """Extends the lease; False if it's lost (cancelled, or taken over)."""
     cur = await conn.execute(
@@ -204,7 +257,28 @@ async def renew(conn: psycopg.AsyncConnection, post: Post, lease_s: float) -> bo
         " WHERE post_id = %s AND lease_token = %s",
         (lease_s, post.post_id, post.lease_token),
     )
+    if cur.rowcount == 1:
+        await conn.execute(
+            "UPDATE attempts SET alive_at = now() WHERE lease_token = %s", (post.lease_token,)
+        )
     return cur.rowcount == 1
+
+
+async def _ended(
+    conn: psycopg.AsyncConnection, post: Post, outcome: str, error: str | None = None
+) -> None:
+    """Closes POST's attempt (its lease token's), unless the worker that took over did."""
+    await conn.execute(
+        "UPDATE attempts SET ended_at = now(), alive_at = now(), outcome = %s, error = %s"
+        " WHERE lease_token = %s AND ended_at IS NULL",
+        (outcome, error, post.lease_token),
+    )
+
+
+async def lost(conn: psycopg.AsyncConnection, post: Post) -> None:
+    """The worker found its lease gone (the post was cancelled, or another worker took it over
+    after a stall): its attempt ends now."""
+    await _ended(conn, post, "lost", "the lease was gone: cancelled, or taken over")
 
 
 # What an eval post's outline approval records: no person looked at it.
@@ -231,6 +305,7 @@ async def finish(conn: psycopg.AsyncConnection, post: Post, output: Any) -> None
         )
         if cur.rowcount == 0:
             raise LeaseLost(post.post_id)
+        await _ended(conn, post, "done")
         await conn.execute(
             "UPDATE stage_runs SET finished_at = now(), output = %s"
             " WHERE post_id = %s AND stage = %s",
@@ -267,6 +342,7 @@ async def fail(
     """A failed attempt. The stage runs again after a back-off that doubles each attempt; a
     permanent failure, or the last attempt's, fails the post."""
     final = permanent or post.attempts >= max_attempts
+    await _ended(conn, post, "failed", error)
     cur = await conn.execute(
         "UPDATE posts SET state = %s, error = %s, lease_token = NULL, lease_until = NULL,"
         " run_after = now() + make_interval(secs => %s), updated_at = now()"
@@ -286,6 +362,7 @@ async def fail(
 async def release(conn: psycopg.AsyncConnection, post: Post) -> None:
     """Hands the stage back when the worker stops, so another worker takes it at once instead of
     after the lease runs out. The attempt doesn't count."""
+    await _ended(conn, post, "released")
     await conn.execute(
         "UPDATE posts SET state = 'queued', attempts = attempts - 1, lease_token = NULL,"
         " lease_until = NULL, updated_at = now() WHERE post_id = %s AND lease_token = %s",
@@ -387,14 +464,17 @@ async def rewind(conn: psycopg.AsyncConnection, post_id: int, to: Stage, *, gate
 
 
 async def cancel(conn: psycopg.AsyncConnection, post_id: int) -> None:
-    """Stops a post. A worker running it finds out at its next lease renewal or write."""
-    cur = await conn.execute(
-        "UPDATE posts SET state = 'cancelled', lease_token = NULL, lease_until = NULL,"
-        " updated_at = now() WHERE post_id = %s AND state NOT IN ('done', 'cancelled')",
-        (post_id,),
-    )
-    if cur.rowcount == 0:
-        raise ValueError(f"post {post_id} doesn't exist, or is done or cancelled already")
+    """Stops a post. A worker running it finds out at its next lease renewal or write; its
+    attempt ends at its last sign of life (if the worker is dead, it never would end)."""
+    async with conn.transaction():
+        cur = await conn.execute(
+            "UPDATE posts SET state = 'cancelled', lease_token = NULL, lease_until = NULL,"
+            " updated_at = now() WHERE post_id = %s AND state NOT IN ('done', 'cancelled')",
+            (post_id,),
+        )
+        if cur.rowcount == 0:
+            raise ValueError(f"post {post_id} doesn't exist, or is done or cancelled already")
+        await _close_dead(conn, post_id, "cancelled")
 
 
 # The step a model call is made in, for its trace. A ContextVar, so steps run at once
@@ -489,9 +569,11 @@ class StageContext:
         cache: gateway.Cache = "auto",
         **params: Any,
     ) -> ChatCompletion:
-        """A model call by ROLE's model (settings), traced to this post, stage and step. An eval
-        post's calls skip the gateway's cache: a reply served from it would make the run's time
-        and cost wrong, and could be another prompt's reply (a semantic match)."""
+        """A model call by ROLE's model (settings), traced to this post, stage, step and attempt,
+        with its cost. Refused (OverBudget) when the post or the month has spent its cap. An
+        eval post's calls skip the gateway's cache: a reply served from it would make the run's
+        time and cost wrong, and could be another prompt's reply (a semantic match)."""
+        await self.within_budget()
         call = gateway.Call(
             role=role,
             prompt=prompt,
@@ -500,13 +582,23 @@ class StageContext:
             post_id=self.post.post_id,
             stage=self.post.stage,
             step=_STEP.get(),
+            attempt=self.post.attempts,
         )
         model = self.settings.model_for(role)
         if self.post.eval_run is not None:
             cache = "off"
+        prices = costs.load(self.settings.prices_file)
         return await gateway.chat(
-            self.conn, self.client, messages, call, model=model, cache=cache, **params
-        )
+            self.conn, self.client, messages, call, model=model, cache=cache, prices=prices,
+            **params,
+        )  # fmt: skip
+
+    async def within_budget(self) -> costs.Spend:
+        """What the post may still spend; OverBudget if nothing."""
+        spend = await costs.spent(self.conn, self.post.post_id, self.settings)
+        if (why := spend.over()) is not None:
+            raise OverBudget(why)
+        return spend
 
 
 # A stage's code: given its context, returns the stage's output (JSON).

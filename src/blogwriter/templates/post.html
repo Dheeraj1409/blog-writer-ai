@@ -12,6 +12,10 @@
 <ol class="stages">
 {% for label, css in v.progress %}<li class="{{ css }}">{{ label }}</li>{% endfor %}
 </ol>
+{% if v.spend %}
+{% set t = v.trace %}
+<p class="small cost">Cost so far ${{ "%.4f"|format(v.spend.post_usd) }} ({{ v.rupees }}) of its ${{ "%.2f"|format(v.spend.post_cap) }} cap ({{ v.cap_rupees }}){% if t.unpriced %}, {{ t.unpriced }} calls of unknown cost{% endif %}{% if t.attempts %} · {{ t.machine_s|took }} of machine time{% if t.unrecorded %} ({{ t.unrecorded|join(", ") }} not counted: run before attempts were recorded){% endif %} (the spec: under 10 min){% if t.waited_s %}, {{ t.waited_s|took }} waiting for you{% endif %}{% endif %}{% if t.crashes %} · {{ t.crashes }} attempts lost and taken over{% endif %}</p>
+{% endif %}
 </header>
 
 {% if message %}<p class="note ok">{{ message }}</p>{% endif %}
@@ -40,4 +44,5 @@
 </details>
 {% endif %}
 {% if v.brief %}{% include "_brief.html" %}{% endif %}
+{% if v.trace and v.trace.stages %}{% include "_trace.html" %}{% endif %}
 {% endblock %}

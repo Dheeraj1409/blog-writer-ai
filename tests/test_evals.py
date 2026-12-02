@@ -270,9 +270,9 @@ async def _brief(conn: psycopg.AsyncConnection, post_id: int) -> briefs.Brief:
     )
     await conn.execute(
         "INSERT INTO model_calls (post_id, stage, role, prompt, prompt_version, requested, model,"
-        " input_tokens, output_tokens, ms, cache) VALUES"
+        " input_tokens, output_tokens, cost_usd, ms, cache) VALUES"
         " (%s, 'research', 'research', 'research-plan', '2', 'standard', 'llama3.2', 100, 20,"
-        " 30000, 'miss')",
+        " 0.000007, 30000, 'miss')",
         (post_id,),
     )
     await conn.execute("UPDATE posts SET stage = 'outline' WHERE post_id = %s", (post_id,))
@@ -287,6 +287,12 @@ async def test_a_run_is_scored_on_its_briefs(conn: psycopg.AsyncConnection, tmp_
     assert run["versions"] == {"research-plan": ["2"]}
     assert run["models"] == {"research": ["llama3.2"]}
     first, second = run["items"]
+    assert first["production"] == {
+        "cost_usd": 0.000007, "unpriced_calls": 0, "machine_minutes": 0.0, "attempts": 0,
+        "attempts_lost": 0, "whole": False,
+    }  # fmt: skip
+    assert first["research"]["cost_usd"] == 0.000007
+    assert run["summary"]["production"] == {"posts": 0}  # none reached the final approval
     assert second["research"] is None and second["state"] == "queued"
     r = first["research"]
     assert (r["sources"], r["sources_tier1"], r["facts"], r["quote_problems"]) == (2, 1, 2, [])

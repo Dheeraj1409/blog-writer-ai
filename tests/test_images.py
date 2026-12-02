@@ -349,6 +349,25 @@ async def test_a_provider_is_paid_within_the_budget_and_a_refusal_costs_one_pict
     assert await cur.fetchall() == [("openai", "gpt-image-1-mini", 0.015, "img-1")]
 
 
+async def test_the_posts_cost_cap_cuts_the_options_below_the_image_budget(
+    conn: psycopg.AsyncConnection, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        images, "make_client", lambda _: _provider(calls, lambda b, _: (200, _images(b["n"])))
+    )
+    monkeypatch.setattr(
+        gateway, "make_client", lambda *_, **__: fakes.fake_gateway([], reply=model)
+    )
+    post_id = await _at_draft(conn)
+    # The image budget would pay for 6 images; the post's whole cap leaves room for 3.
+    await worker.run(_paid(settings, post_budget_usd=0.05), DRAFTING, drain=True)
+    made = (await pipeline.drafted(conn, post_id)).pictures
+    assert made is not None and [len(p.options) for p in made.pictures] == [1, 1, 1]
+    assert made.notes[0].startswith("1 options a picture, not 3: the budget has $0.05 left")
+    assert made.cost_usd == 0.045
+
+
 async def test_an_outage_fails_the_stage_after_the_writer_and_the_next_run_makes_only_images(
     conn: psycopg.AsyncConnection, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,7 +8,8 @@ model, each with alt text, a caption and a file name that has the main keyword.
   garbled letters, and a picture of generic sattu isn't the brand's product. The subject gets its
   other name from brand.yaml: an image model doesn't know sattu, it knows roasted gram flour.
 - Each picture gets image_options options (the spec: 3, for the person to pick from), fewer if
-  the post's image budget can't pay for them. The cost is counted before anything is spent.
+  the post's image budget can't pay for them, or what its and the month's cost caps leave
+  (costs.py). The cost is counted before anything is spent.
 - The images are made beside the writer (pipeline.draft): they need only the approved outline,
   and the image provider isn't the local model the writer waits on. Each call's images are saved
   with a hash of what was asked, so a stage that runs again never pays for an image twice.
@@ -296,7 +297,10 @@ async def make(
         else:
             todo.append((slot, request))
     price = s.image_price_usd if s.image_provider != "placeholder" else None
-    counts, note = options_for(len(todo), wanted, price, s.image_budget_usd - spent)
+    left = s.image_budget_usd - spent
+    if price and todo:  # what the post's and the month's caps leave too (OverBudget if nothing)
+        left = min(left, (await ctx.within_budget()).left)
+    counts, note = options_for(len(todo), wanted, price, left)
     notes = [note] if note else []
     client = make_client(s)
     gate = asyncio.Semaphore(max(1, s.image_calls_at_once))

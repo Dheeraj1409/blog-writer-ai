@@ -240,7 +240,7 @@ async def test_an_edit_is_checked_again_for_what_changed_and_approved_with_its_e
     assert await cli._eval(settings, argparse.Namespace(action="edits")) == 0
     out = capsys.readouterr().out
     assert f"post {post_id:>4} {effort.share:>6.1%}" in out and "1 posts: on average" in out
-    await cli._show(conn, post_id)
+    await cli._show(conn, settings, post_id)
     assert "edits:   1 by the person (title, intro last)" in capsys.readouterr().out
 
 
@@ -381,6 +381,9 @@ async def test_the_draft_is_reviewed_edited_and_approved_from_the_page(
     assert '<span class="s ok">Sattu gives 20.6 g of protein per 100 g' in r.text
     assert 'href="https://site1.test/sattu"' in r.text and "tier 1" in r.text
     assert "1 to fix before publishing" in r.text and "placeholders" in r.text
+    # What it cost against its cap and the machine time it took, and each stage's share.
+    assert "of its $0.70 cap (₹60)" in r.text and "of machine time" in r.text
+    assert "<h2>Cost and time</h2>" in r.text and "Writing and checking, attempt 1 by" in r.text
     # The pictures: each option's image, from this post only.
     pics = checked.pictures
     assert pics is not None

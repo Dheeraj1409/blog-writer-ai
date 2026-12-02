@@ -47,6 +47,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from blogwriter import (
     brand,
     claimcheck,
+    costs,
     db,
     factcheck,
     images,
@@ -59,6 +60,7 @@ from blogwriter import (
     writer,
 )
 from blogwriter import brief as briefs
+from blogwriter import trace as traces
 from blogwriter.config import Settings, get_settings
 
 PORT = 8095
@@ -107,9 +109,11 @@ def create_app(settings: Settings | None = None, *, hosts: set[str] | None = Non
     )
     pages.filters["url"] = safe_url
     pages.filters["host"] = writer.host
+    pages.filters["took"] = traces.took
     pages.globals |= {
         "labels": jobs.LABELS,
         "stages": jobs.STAGES,
+        "gates": jobs.GATES,
         "seo": scorecard.SEO_CHECKS,
         "verdicts": factcheck.LABELS,
         "effort_target": review.EFFORT_TARGET,
@@ -143,7 +147,7 @@ def create_app(settings: Settings | None = None, *, hosts: set[str] | None = Non
         conn: psycopg.AsyncConnection, post_id: int, error: ValueError, **form: Any
     ) -> HTMLResponse:
         """The post's page once more, with what was wrong and what the person typed."""
-        shown = await view(conn, post_id)
+        shown = await view(conn, post_id, settings)
         if shown is None:
             return page("missing.html", 404, post_id=post_id)
         errors = error.errors if isinstance(error, review.Invalid) else [str(error)]
@@ -198,7 +202,7 @@ def create_app(settings: Settings | None = None, *, hosts: set[str] | None = Non
     async def post_page(
         conn: Conn, post_id: int, what: Annotated[str, Query(alias="done")] = ""
     ) -> HTMLResponse:
-        shown = await view(conn, post_id)
+        shown = await view(conn, post_id, settings)
         if shown is None:
             return page("missing.html", 404, post_id=post_id)
         return page("post.html", v=shown, message=DONE.get(what), errors=[], fixes=[], form={})
@@ -360,6 +364,10 @@ class View:
     approval: dict | None = None
     published: publisher.Published | None = None
     markdown: str = ""  # the post as it would be published
+    trace: traces.Trace | None = None  # its attempts, calls, time and cost
+    spend: costs.Spend | None = None
+    rupees: str = ""  # its cost so far, in rupees
+    cap_rupees: str = ""
 
     @property
     def can(self) -> str:
@@ -386,7 +394,10 @@ class View:
         return bool(self.revisions) and self.post.stage in ("draft", "score") and self.busy
 
 
-async def view(conn: psycopg.AsyncConnection, post_id: int) -> View | None:
+async def view(
+    conn: psycopg.AsyncConnection, post_id: int, settings: Settings | None = None
+) -> View | None:
+    """The post's page; with SETTINGS, its cost against its caps too."""
     post = await jobs.get(conn, post_id)
     if post is None:
         return None
@@ -425,6 +436,11 @@ async def view(conn: psycopg.AsyncConnection, post_id: int) -> View | None:
     v.approval = await outline.output(conn, post_id, "approve_final")
     if post.stage == "publish" and post.state == "done":
         v.published = await pipeline.published(conn, post_id)
+    v.trace = await traces.of(conn, post_id)
+    if settings is not None:
+        v.spend = await costs.spent(conn, post_id, settings)
+        v.rupees = costs.rupees(v.spend.post_usd, settings)
+        v.cap_rupees = costs.rupees(v.spend.post_cap, settings)
     return v
 
 
