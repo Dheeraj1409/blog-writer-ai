@@ -30,6 +30,9 @@ from blogwriter import (
 from blogwriter.config import Settings
 
 pytestmark = pytest.mark.anyio
+# A worker that runs the draft stage only (`worker --stages draft`): these tests end where the
+# post waits for its scorecard.
+DRAFTING = {"draft": pipeline.draft}
 
 PROFILE = fakes.profile()
 NAMES = ["Acme Foods", "Acme Sattu"]
@@ -228,7 +231,7 @@ async def test_a_risky_part_is_written_again_and_the_rest_stand(
         lambda *_, **__: fakes.fake_gateway(requests, reply=_writer()),
     )
     post_id = await _at_draft(conn)
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("score", "queued")
     checked = await pipeline.drafted(conn, post_id)
@@ -289,7 +292,7 @@ async def test_a_rewrite_that_fails_more_is_kept_back_and_the_person_gets_the_re
         lambda *_, **__: fakes.fake_gateway(requests, reply=_writer(worse)),
     )
     post_id = await _at_draft(conn)
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
     checked = await pipeline.drafted(conn, post_id)
 
     # Each rewrite fails two sentences where the text had one: the earlier text stands, twice,

@@ -23,7 +23,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Fact-checker | Done (below): every sentence held to the brief's quotes, blind to its citations, the model's verdicts audited by code; llama3.2 is too lenient to be the checker (its labelled set below) |
 | Claim-checker and the rewrite loop | Done (below): the claim rules and a model, either one flags; failing parts sent back to the writer at most twice, a worse rewrite kept back, what still fails listed for the person; on llama3.2 the checker misses 12 of 48 seeded claims (the spec's target is 0) |
 | Images | Done (below): a prompt per picture written by code with the brand's style and the rules, options within a per-post budget, sized and saved, alt text and captions checked, the person picks; placeholders until there's an image key |
-| Scorecard, WordPress, review page, production, README and demo | To do |
+| Scorecard | Done (below): 11 SEO checks, the reading level, links, claim safety and the fixes by code; the voice judged against the brand's samples by one call; the final approval refused while fixes before publishing remain. llama3.2 can't grade voice: it ranks 2 of 12 pairs of its test set |
+| WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -609,7 +610,7 @@ Open:
   Hinglish too.
 - **The stage timeout on this CPU**: 30 minutes is less than the loop takes on llama3.2. The
   resume makes it cost one call, not the stage; with a hosted model it doesn't arise.
-- **Prose quality after rewrites** is left to the person and to the voice judge (Topic 11).
+- **Prose quality after rewrites** is left to the person and to the voice judge (the Scorecard section; llama3.2 can't grade it).
 
 ## Images
 
@@ -682,14 +683,121 @@ Open:
 - **Eval posts make one option per picture** (nobody picks), and the F6 checklist
   (`evals.PICTURE_CHECKS`) scores them; no eval run with a real provider yet.
 
+## Scorecard
+
+The score stage (`scorecard.py`, `voicematch.py`) makes the spec's F7 from the checked draft and
+the brief, before a person reads the post: an SEO checklist, the reading level, links in and out,
+a voice-match score, claim safety, and a list of fixes. Code scores everything but the voice; the
+voice is one model call. The post then waits at the final approval.
+
+```mermaid
+flowchart LR
+    D["draft stage's output:<br/>the post, its fact and<br/>claim checks, pictures"] --> C["code: 11 SEO checks,<br/>reading level, links,<br/>claim rules on the text<br/>the checker never read"]
+    D --> J["judge: one call, the post<br/>against 2 brand samples;<br/>both voices described,<br/>sentences unlike the brand,<br/>how many"]
+    J --> A["code: quotes held<br/>to the post, the share<br/>made a score 1-5; style<br/>measured beside it"]
+    C --> F["fixes: before publishing<br/>first, then the rest"]
+    A --> F
+    F --> G{{"final approval:<br/>refused while fixes before<br/>publishing remain, unless<br/>--anyway (recorded)"}}
+```
+
+```bash
+uv run blogwriter post score 4      # the scorecard and its fixes
+uv run blogwriter approve 4         # refused while fixes before publishing remain
+uv run blogwriter approve 4 --anyway   # approved as it is; the fixes passed over are recorded
+uv run blogwriter eval voice voice-llama32   # the judge on evals/voice.yaml
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Who scores | Code, all but the voice: the checklist, reading level, links, claim safety and the fixes. The voice is one judge call | Code's checks are exact, free and the same every run; a model asked "is the keyword in the title" can be wrong. Voice is the one judgement code can't make |
+| The SEO checklist | 11 checks (`scorecard.SEO_CHECKS`), passed or failed; the spec's target is 90%: the main keyword in the title, the first paragraph and a heading; 3 of the brief's related keywords word for word; the length within 10%; the reading level; a meta description under 155 characters with the keyword; the keyword in the slug; links to 3 other sites; 2 links to the brand's own; a cover and alt text on every picture, one with the keyword | F7's items (keyword places, readability, length, links), with the standard on-page items the pipeline already makes (meta, slug, alt text) and the brief's related keywords, the spec's other input. The bars are this project's, set before the real run |
+| Reading level | English: the Flesch-Kincaid grade, by the function that measured the brand's samples, at most 8 or the brand's own if higher. Hinglish: average sentence length, at most 20 words or the brand's | Grade 8 is what a general audience reads easily. Flesch-Kincaid weights English syllables, so it means nothing on Hindi words in Latin letters; sentence length still does |
+| Links | Counted in the post as published: internal (hosts of the brand's blog, products and call to action, or a relative link), external (the rest), and the external sites | The spec asks for the counts. Sites, not links, pass the check: ten links to one page isn't sourcing |
+| Internal links | 2 needed, and every post has 1 (the call to action) | Linking the brand's other posts is real SEO work, and the pipeline doesn't know them yet: the publisher can list them over WordPress's REST API (Topic 12). A check that passes on the call to action alone would hide that |
+| Claim safety | Pass only if the claim check flags nothing in the body, gave a verdict on every sentence, and the claim rules find nothing in the title, meta description, headings, alt text, captions or call to action | The claim-checker reads the body only; a heading or a caption is published too. Fails closed: a sentence the model gave no verdict for has passed nothing |
+| The judge's reference | The brand's samples (2, the post's language first, 250 words each), with `voice.yaml` beside them only once a person has reviewed it | The spec judges "against sample posts". An unreviewed `voice.yaml` is llama3.2's guess (its dos are recipe steps, Topic 2), and grading against it would measure the guess |
+| The judge's reply | In this order, held by a JSON schema: the samples' voice and the post's in a few words, the sentences that sound like another writer (up to 3, or none) and those most like the brand (2), each copied from the post with why, then how many sentences sound like another writer: none, a few, about half, most, all. Code maps that to 5-1 (v2) | Evidence before the verdict: the score follows from what was read, and the person gets sentences to rewrite. v1 asked for a 1-5 score against a rubric and got a 4 for everything (below) |
+| What the judge reads | The post as a reader reads it (citation marks, links, gaps and pictures out), in a data block; 700 words of it in whole sections, the opening and closing first | Voice only: citations would read as noise and facts aren't its question. ~2,200 tokens in all, inside llama3.2's 4,096; a hosted judge gets the whole post (`JUDGE_DRAFT_WORDS`) |
+| Code's audit of the judge | A quote the post doesn't contain is dropped; a share it doesn't know is no score (the post's voice shows as unscored) | The fact-checker's rule: the model points, code checks it pointed at something real |
+| Style beside the score | The draft measured as the samples were (`voice.measure`): sentence and paragraph length, the reader addressed, exclamations; a note where it's far from the brand's | Facts about the text, next to a judgement. A judge that scores 5 on a post with sentences twice the brand's is visible |
+| The judge's model | The judge role (`JUDGE_MODEL`); the scorecard says when it is the writer's model | Project 2's judge failed grading its own model's work. llama3.2 is every role here, for wiring |
+| Fixes | One line each: where, what to do, the sentence. Before publishing: risky claims, partly or unsupported facts, gaps, text copied from a source or sample, numbers no source has, Devanagari, the writer's prompt left in the text, claim rules outside the body, sentences no checker answered for, placeholder or missing pictures. Then the rest: each failed check, the voice's unlike sentences and style notes, avoid words | The person starts from a list in reading order, not a blank read, and knows which items block publishing |
+| The final approval | Refused while fixes before publishing remain; `approve --anyway` approves it as it is and records the fixes passed over with the approval | A post with a risky claim should reach WordPress only on purpose, and the record says who knew. There's no editing yet (the review page, Topic 13), so `--anyway` is the only way past today |
+| A rerun | The judge's reply is a step keyed by its call: the same draft asks nothing; a changed one is judged again | As every other model call in the pipeline |
+
+**The voice judge on its set** (2026-12-02, llama3.2, `evals/runs/voice-llama32.json`; v1's
+run kept as `voice-llama32-v1.json`, stale):
+
+| | v1: a score from 1 to 5 against a rubric, after the evidence | v2: both voices described, then how many sentences sound like another writer; code maps it to 5-1 |
+|---|---|---|
+| Pairs ranked as made (sample > near > far) | 0 of 12 (12 ties) | 2 of 12 (10 ties, 0 reversed) |
+| Mean score: samples, near, far, post 4 | 4, 4, 4, 4 | 2.75, 2, 2, 2 |
+| Quotes not in the text, dropped by code | 9 | 8 |
+| Time, 13 calls | 6.0 min | 7.4 min |
+
+llama3.2 can't grade voice. v1 gave all 13 texts a 4: the brand's own samples, an academic
+rewrite, a salesy one. Asked for sentences unlike the brand, it always found some, and the
+rubric's 4 ("a few sentences that sound like another writer") fits any text. v2 moved the
+constant to 2: it says "most" sentences sound like another writer for 12 of 13 texts. Yet
+both versions saw the difference in words. v1's quotes from the academic rewrite were its formal
+sentences ("formal, lacks warmth"). v2 described that rewrite as "formal, academic, informative",
+the salesy one as "energetic, promotional", and the samples as "warm, traditional,
+conversational". A 3B model can describe a voice; it can't put a number on the distance. v2 is
+the code's: it ranks 2 pairs to v1's 0, its descriptions tell the person what's wrong, and a
+score stuck low sends every post to review, where v1's stuck 4 met the spec's target for every
+post. One more catch for the audit: judging a sample, llama3.2 quoted a sentence of a
+*reference* sample as the post's, and code dropped it. The gate holds the run to one pair under
+its result; the spec's calibration (within a point of the person's ratings) waits for ratings.
+
+**Post 4** (2026-12-02; its Topic 9 draft, placeholder pictures, llama3.2 judging its own
+model's work): the stage took 51-55 s, one call of about 2,060 tokens in and 210 out; run again,
+0.1 s and no call.
+
+- SEO checklist 5 of 11 (46%; the spec's target is 90%). It passes the keyword in the title and
+  a heading, the meta description, the slug, and links to 6 other sites (47 links). It fails the
+  keyword in the first paragraph, the related keywords (1 of 10: no stage is given them), the
+  length (771 of 1,500 words, after Topic 9's rewrites cut sentences), the reading grade (8.2,
+  over 8; the brand's samples read at 3.8), internal links (the call to action only) and alt
+  text with the keyword (none of 5).
+- Claim safety fails: 18 risky sentences, 7 the claim-checker gave no verdict for, nothing
+  outside the body. 38% of factual sentences supported, 31 failing, 4 gaps.
+- Voice 2 of 5 (v1 said 4): the post "informative, health-focused, slightly formal", the samples
+  "warm, traditional, comforting, nostalgic". Code's measures agree in direction: 13.5 words a
+  sentence to the brand's 10, "you" 0.9 times in 100 words to the brand's 1.9.
+- 49 fixes before publishing, 12 to make it better. Two were new to every earlier check: the
+  writer's prompt left in the text, `[f3 (site): the source's words]` mid-paragraph (the
+  writer's clean-up drops copied fact lines only at the start of a line or with a real site
+  name), and two gaps whose words are the prompt's own example ("the fact that is missing", "no
+  fact states this"): marked gaps that say nothing about what's missing.
+- The final approval is refused with those 49 listed; the post waits at it.
+
+Open:
+- **A hosted judge**, another model than the writer's: run `eval voice` again and move the
+  gate's floor up with it. Then self-consistency (three calls, the median) is worth measuring.
+- **Your ratings** (1-5) on the 13 texts in `evals/voice.yaml`, then on 20 posts from the full
+  topics run, for the spec's calibration. NisargSattva's real samples replace the placeholders,
+  with rewrites of them.
+- **Related keywords**: neither the outline nor the writer is given the brief's related
+  keywords, so the check measures luck. Give them to the outline (its prompt's next version).
+- **Internal links**: the publisher can list the blog's posts over WordPress's REST API (Topic
+  12) for the outline or the writer to link.
+- **The writer's clean-up** misses a fact line copied mid-paragraph and gaps that repeat the
+  prompt's example; the scorecard catches both, the writer should drop or redo them (Topic 7's
+  code).
+- **Hinglish** has one sample, so the set judges Hinglish texts against English samples (a text
+  is never judged against its own sample), and its reading level is sentence length only.
+- **A scorecard made once**: a person's edits (the review page, Topic 13) will need it made
+  again; picks don't change it.
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
 
 | Set | What it holds | What it measures |
 |---|---|---|
-| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline and the draft now (the F2, F3 and F4 checklists below); fact support, claims, scorecard and cost as those stages are built |
+| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief, the outline, the draft, its checks and pictures (the F2, F3, F4 and F6 checklists below), and the scorecard (the SEO checklist, voice, claim safety); cost once the gateway returns it |
 | `factcheck.yaml` | 12 parts of a post (6 English, 6 Hinglish): the source lines a fact-checker is shown, real quotes from the dev briefs (a line of soy figures and lines in Hindi among them), and 75 sentences labelled supported, partly, unsupported or not a fact | The fact-checker before its score is trusted: false Supported (a failing sentence passed), false failures, facts it calls not a fact; with the model's own verdicts beside the audited ones |
+| `voice.yaml` | 13 texts: the brand's 4 samples, a rewrite of each near its voice and one far from it (the same post in a generic, academic, salesy or formal-Hindi voice), and post 4's draft; a `human` rating (1-5) on each for the person to fill | The voice-match judge: whether it ranks sample > near > far (12 pairs; no ratings needed), its mean by kind, and, once items are rated, how often it lands within a point of the person (the spec's 85%) |
 | `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
 
 ```bash
@@ -698,6 +806,8 @@ uv run blogwriter eval claims claims-rules         # a claim-checker on the risk
 uv run blogwriter eval factcheck factcheck-llama32 # the fact-checker on its labelled set, saved
 uv run blogwriter eval factcheck factcheck-llama32 --again   # its saved replies re-scored: no calls
 uv run blogwriter eval spotcheck evals/spotchecks/*.yaml     # a person's labels vs the checker
+uv run blogwriter eval voice voice-llama32         # the voice judge on its set, saved
+uv run blogwriter eval voice voice-llama32 --again # its saved replies re-scored: no calls
 uv run blogwriter eval topics research-v2          # the 20 topics queued as an eval run's posts
 uv run blogwriter eval topics research-v2 --only en-diabetes hi-summer   # or a few at a time
 uv run blogwriter worker --drain                   # the ordinary worker runs them
@@ -784,17 +894,17 @@ Open:
   key; the gate gets the topic checks with that run.
 - Still to come, each with its stage: the 5-post spot-check of fact support (the tool is
   built, Topic 8; it needs posts and a person), voice match against the user's 20
-  ratings (Topic 11), edit effort (Topic 13), cost per post (once the gateway returns cost) and
+  ratings (the judge and its set are built, Topic 11; it needs ratings), edit effort (Topic 13), cost per post (once the gateway returns cost) and
   time (Topic 14).
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links, claim safety, the fixes, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`, `voice.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
@@ -827,11 +937,12 @@ uv run blogwriter brand wordpress nisargsattva --url https://example.com --user 
 uv run blogwriter post new --brand nisargsattva --topic "Sattu for summer: benefits and 5 recipes"
 uv run blogwriter post list
 uv run blogwriter post show 1
-uv run blogwriter worker    # runs the stages that are built: research, the outline, the writer
+uv run blogwriter worker    # runs the stages that are built: research, outline, draft, score
 uv run blogwriter post brief 1
 uv run blogwriter post outline 1   # then approve it (as it is, or edited): the Outline section
 uv run blogwriter post draft 1     # once the worker has written it: the Draft section
 uv run blogwriter post images 1    # its pictures; pick with post pick: the Images section
+uv run blogwriter post score 1     # its scorecard and fixes, then approve: the Scorecard section
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

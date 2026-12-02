@@ -21,6 +21,9 @@ from blogwriter import cli, evals, gateway, images, jobs, outline, pipeline, wor
 from blogwriter.config import Settings
 
 pytestmark = pytest.mark.anyio
+# A worker that runs the draft stage only (`worker --stages draft`): these tests end where the
+# post waits for its scorecard.
+DRAFTING = {"draft": pipeline.draft}
 
 PROFILE = fakes.profile(names={"sattu": ["roasted gram flour"]})
 
@@ -188,7 +191,7 @@ async def test_the_draft_stage_makes_the_pictures_beside_the_writer(
         gateway, "make_client", lambda *_, **__: fakes.fake_gateway(requests, reply=model)
     )
     post_id = await _at_draft(conn)
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
     checked = await pipeline.drafted(conn, post_id)
     made = checked.pictures
     assert made is not None and made.placeholder and made.cost_usd == 0
@@ -239,7 +242,7 @@ async def test_the_draft_stage_makes_the_pictures_beside_the_writer(
 
     # The stage again: every image is found, nothing is made twice.
     await _again(conn, post_id)
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
     again = (await pipeline.drafted(conn, post_id)).pictures
     assert again is not None
     assert [o.image_id for p in again.pictures for o in p.options] == [
@@ -327,7 +330,7 @@ async def test_a_provider_is_paid_within_the_budget_and_a_refusal_costs_one_pict
         gateway, "make_client", lambda *_, **__: fakes.fake_gateway([], reply=model)
     )
     post_id = await _at_draft(conn)
-    await worker.run(_paid(settings), pipeline.RUNNERS, drain=True)
+    await worker.run(_paid(settings), DRAFTING, drain=True)
     made = (await pipeline.drafted(conn, post_id)).pictures
     assert made is not None and not made.placeholder and made.model == "gpt-image-1-mini"
     # $0.10 at $0.015 an image: 6 images, 2 for each of the 3 pictures.
@@ -361,7 +364,7 @@ async def test_an_outage_fails_the_stage_after_the_writer_and_the_next_run_makes
         gateway, "make_client", lambda *_, **__: fakes.fake_gateway([], reply=model)
     )
     post_id = await _at_draft(conn)
-    await worker.run(_paid(settings, image_calls_at_once=1), pipeline.RUNNERS, drain=True)
+    await worker.run(_paid(settings, image_calls_at_once=1), DRAFTING, drain=True)
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("score", "queued")
     made = (await pipeline.drafted(conn, post_id)).pictures
@@ -388,7 +391,7 @@ async def test_a_key_the_provider_refuses_fails_the_post(
         gateway, "make_client", lambda *_, **__: fakes.fake_gateway([], reply=model)
     )
     post_id = await _at_draft(conn)
-    await worker.run(_paid(settings), pipeline.RUNNERS, drain=True)
+    await worker.run(_paid(settings), DRAFTING, drain=True)
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("draft", "failed")
     assert post.error and "refused the key or the model" in post.error

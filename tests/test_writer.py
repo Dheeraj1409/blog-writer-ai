@@ -19,6 +19,9 @@ from blogwriter import cli, evals, gateway, images, jobs, outline, pipeline, wor
 from blogwriter.config import Settings
 
 pytestmark = pytest.mark.anyio
+# A worker that runs the draft stage only (`worker --stages draft`): these tests end where the
+# post waits for its scorecard.
+DRAFTING = {"draft": pipeline.draft}
 
 
 def _outline(**brief_changes: object) -> outline.Outline:
@@ -401,7 +404,7 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
     )
     post_id = await _at_draft(conn)
 
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
 
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("score", "queued")

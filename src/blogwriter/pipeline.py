@@ -1,6 +1,6 @@
 """Each stage's code, the worker runs it. Approvals have none: a person moves them on
-(`blogwriter approve`). Each topic adds its stage here as it's built: research, the outline and
-the draft so far, so a post waits at score once its draft is written and checked.
+(`blogwriter approve`). Each topic adds its stage here as it's built: research, the outline, the
+draft and the scorecard so far, so a post waits at the final approval once it's scored.
 
 The draft stage ("Writing and checking"): the writer, then the two checkers, then the rewrites
 they ask for (the spec's F5):
@@ -28,7 +28,10 @@ only queue behind it. An image provider that fails for a while (a rate limit, an
 the stage once the writer's work is saved, so the stage's next run makes only the images.
 
 The output is the draft, what the checkers found in it and the pictures, together, so every later
-stage (the scorecard, the review page, the publisher) reads the same verdicts on the same text."""
+stage (the scorecard, the review page, the publisher) reads the same verdicts on the same text.
+
+The score stage ("Scoring"): the scorecard (F7, scorecard.py) of that output: code's checks, the
+voice judged against the brand's samples (one call), claim safety and the list of fixes."""
 
 import asyncio
 import contextlib
@@ -46,6 +49,8 @@ from blogwriter import (
     jobs,
     outline,
     research,
+    scorecard,
+    voicematch,
     writer,
 )
 from blogwriter import brief as briefs
@@ -266,8 +271,30 @@ async def drafted(conn: psycopg.AsyncConnection, post_id: int) -> Checked:
     return Checked.model_validate(made)
 
 
+async def score(ctx: jobs.StageContext) -> dict:
+    checked = Checked.model_validate(await ctx.output("draft"))
+    research_brief = briefs.Brief.model_validate(await ctx.output("research"))
+    profile = await ctx.profile()
+    pictures = checked.pictures
+    if pictures is not None:
+        pictures = await images.picked(ctx.conn, ctx.post.post_id, pictures)
+    await ctx.say("judging the voice against the brand's samples")
+    voice_match = await voicematch.judge(ctx, checked.draft, profile)
+    card = scorecard.score(checked, research_brief, profile, pictures, voice_match)
+    return card.model_dump(mode="json")
+
+
+async def scored(conn: psycopg.AsyncConnection, post_id: int) -> scorecard.Scorecard:
+    """A post's scorecard, once the score stage has finished."""
+    made = await outline.output(conn, post_id, "score")
+    if made is None:
+        raise ValueError(f"post {post_id} has no scorecard yet")
+    return scorecard.Scorecard.model_validate(made)
+
+
 RUNNERS: dict[jobs.Stage, jobs.Runner] = {
     "research": research.run,
     "outline": outline.run,
     "draft": draft,
+    "score": score,
 }

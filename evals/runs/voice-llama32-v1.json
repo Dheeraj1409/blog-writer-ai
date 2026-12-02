@@ -1,0 +1,346 @@
+{
+  "name": "voice-llama32-v1",
+  "set": "voice",
+  "testset_sha256": "abbbafa75d7256ee9500e85e7fbc982a1c60e605bc9587a91194162c56e49233",
+  "models": {
+    "judge": [
+      "llama3.2"
+    ]
+  },
+  "versions": {
+    "voice-match": [
+      "1"
+    ]
+  },
+  "settings": {
+    "judge_samples": 2,
+    "judge_sample_words": 250,
+    "judge_draft_words": 700
+  },
+  "made": "2026-12-02T13:45:03+00:00",
+  "items": [
+    {
+      "id": "sharbat-sample",
+      "kind": "sample",
+      "language": "en",
+      "voice": "",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "If you've never made it, start here.",
+          "why": "informal tone"
+        },
+        {
+          "quote": "We'd love to know how you make yours.",
+          "why": "salesy tone"
+        }
+      ],
+      "dropped": 1
+    },
+    {
+      "id": "sharbat-near",
+      "kind": "near",
+      "language": "en",
+      "voice": "generic",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "This is when the steel dabba of sattu comes down from the shelf.",
+          "why": "formal, lacks the warmth and familiarity of NisargSattva's voice"
+        },
+        {
+          "quote": "Sattu sharbat is the drink we grew up on.",
+          "why": "too generic, lacks the personal touch"
+        },
+        {
+          "quote": "In today's busy lifestyle, it is a convenient and nutritious beverage option that can be prepared in minimal time.",
+          "why": "salesy, lacks the conversational tone of NisargSattva's voice"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "sharbat-far",
+      "kind": "far",
+      "language": "en",
+      "voice": "generic AI blog",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Begin by adding the sattu to a glass.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "Incorporate the lemon juice, cumin powder and black salt, and adjust the seasoning according to your preference.",
+          "why": "formal tone"
+        }
+      ],
+      "dropped": 3
+    },
+    {
+      "id": "nani-jar-sample",
+      "kind": "sample",
+      "language": "en",
+      "voice": "",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "On school mornings it was a quick glass of sattu with water and a little jaggery.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "In a house with many mouths and long days, that mattered.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "We think about that dabba a lot when we roast our own grains.",
+          "why": "formal tone"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "nani-jar-near",
+      "kind": "near",
+      "language": "en",
+      "voice": "formal, salesy",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "On school mornings it was a quick glass of sattu with water and a little jaggery.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "Its remarkable versatility made it an indispensable component of the traditional Indian household pantry.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "Slowly roasted, in small batches, the way it was done at home.",
+          "why": "formal tone"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "nani-jar-far",
+      "kind": "far",
+      "language": "en",
+      "voice": "academic",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Its principal advantage lies in its long shelf life.",
+          "why": "formal, lacks warmth"
+        },
+        {
+          "quote": "Owing to the low moisture content achieved through roasting, the product can be stored for extended periods without refrigeration, which made it particularly suitable for households with limited storage facilities and for consumption during travel.",
+          "why": "formal, lacks warmth"
+        },
+        {
+          "quote": "Historical accounts indicate that sattu was consumed in a variety of forms.",
+          "why": "formal, lacks warmth"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "breakfast-sample",
+      "kind": "sample",
+      "language": "en",
+      "voice": "",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Stir two spoons of sattu into a little water until smooth, then top up the glass.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "The parathas come out with a nutty, roasted taste, and nobody at the table needs to know why.",
+          "why": "salesy tone"
+        },
+        {
+          "quote": "The filling should hold together when you press it in your fist.",
+          "why": "informal, almost childlike tone"
+        }
+      ],
+      "dropped": 2
+    },
+    {
+      "id": "breakfast-near",
+      "kind": "near",
+      "language": "en",
+      "voice": "salesy",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Stir two spoons of sattu into a little water until smooth, then top up the glass.",
+          "why": "salesy language"
+        },
+        {
+          "quote": "The parathas come out with a nutty, roasted taste that will absolutely blow your mind!",
+          "why": "overly enthusiastic language"
+        }
+      ],
+      "dropped": 3
+    },
+    {
+      "id": "breakfast-far",
+      "kind": "far",
+      "language": "en",
+      "voice": "salesy",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Want to take your parathas to the next level? Swap some of your atta for sattu!",
+          "why": "formal, salesy tone"
+        },
+        {
+          "quote": "This one's a total showstopper!",
+          "why": "overly promotional language"
+        },
+        {
+          "quote": "Why settle for boring mornings when you could have THIS?",
+          "why": "salesy, generic tone"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "namkeen-hinglish-sample",
+      "kind": "sample",
+      "language": "hinglish",
+      "voice": "",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Bas, ho gaya. Thanda thanda pee jaiye.",
+          "why": "formal tone"
+        },
+        {
+          "quote": "Kisi ko gaadha pasand hai, lassi jaisa.",
+          "why": "informal phrase"
+        },
+        {
+          "quote": "Thoda pyaaz aur hari mirch kaat kar daaliye, toh yeh bilkul gaon wala sharbat ban jaata hai.",
+          "why": "informal phrase"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "namkeen-hinglish-near",
+      "kind": "near",
+      "language": "hinglish",
+      "voice": "English, generic",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Bas, ho gaya. Yeh amazing drink aapki garmi ko ek dum gayab kar dega!",
+          "why": "formal, salesy tone"
+        },
+        {
+          "quote": "Kisi ko gaadha pasand hai, lassi jaisa.",
+          "why": "informal, colloquial language"
+        },
+        {
+          "quote": "Yeh woh sharbat hai jo nani banati thi.",
+          "why": "informal, first person singular pronoun"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "namkeen-hinglish-far",
+      "kind": "far",
+      "language": "hinglish",
+      "voice": "formal Hindi",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "Sarvapratham sattu ko glass mein daalein.",
+          "why": "formal, lacks warmth"
+        },
+        {
+          "quote": "Tatpashchat alp maatra mein jal milakar ek samaan ghol taiyaar karein, jisse peya mein gaanthein na banein.",
+          "why": "formal, lacks warmth"
+        },
+        {
+          "quote": "Antatah pudina ke patton se sajaayein.",
+          "why": "formal, lacks warmth"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "id": "post-4-draft",
+      "kind": "draft",
+      "language": "en",
+      "voice": "",
+      "judge": 4,
+      "human": null,
+      "unlike": [
+        {
+          "quote": "A chilled glass of sattu sharbat keeps us fresh and hydrated throughout the day, providing a cooling effect.",
+          "why": "too formal and salesy"
+        },
+        {
+          "quote": "Sattu is a delicious and healthy drink.",
+          "why": "too generic and lacks the brand's tone"
+        },
+        {
+          "quote": "Sattu cools the stomach.",
+          "why": "too simplistic and lacks depth"
+        }
+      ],
+      "dropped": 0
+    }
+  ],
+  "summary": {
+    "items": 13,
+    "scored": 13,
+    "mean_by_kind": {
+      "sample": 4.0,
+      "near": 4.0,
+      "far": 4.0,
+      "draft": 4.0
+    },
+    "pairs": 12,
+    "ordered": 0.0,
+    "ties": 12,
+    "reversed": 0,
+    "unscored_pairs": 0,
+    "dropped_quotes": 9,
+    "rated": 0,
+    "within_1": null,
+    "exact": null,
+    "bias": null,
+    "minutes": 6.0
+  },
+  "replies": {
+    "sharbat-sample": "{\n  \"unlike\": [\n    {\"quote\": \"This one is for the slower mornings.\", \"why\": \"formal tone\"},\n    {\"quote\": \"If you've never made it, start here.\", \"why\": \"informal tone\"},\n    {\"quote\": \"We'd love to know how you make yours.\", \"why\": \"salesy tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Sattu sharbat is the drink we grew up on.\", \"why\": \"traditional tone, nostalgic tone\"},\n    {\"quote\": \"A little chopped onion and green chilli turns it into the kind of sharbat our nani made for the men coming back from the fields.\", \"why\": \"warm, inviting tone\"}\n  ],\n  \"score\": 4\n}",
+    "sharbat-near": "{\n  \"unlike\": [\n    {\"quote\": \"This is when the steel dabba of sattu comes down from the shelf.\", \"why\": \"formal, lacks the warmth and familiarity of NisargSattva's voice\"},\n    {\"quote\": \"Sattu sharbat is the drink we grew up on.\", \"why\": \"too generic, lacks the personal touch\"},\n    {\"quote\": \"In today's busy lifestyle, it is a convenient and nutritious beverage option that can be prepared in minimal time.\", \"why\": \"salesy, lacks the conversational tone of NisargSattva's voice\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Sattu sharbat is the drink we grew up on.\", \"why\": \"uses a personal, nostalgic tone that resonates with NisargSattva's audience\"},\n    {\"quote\": \"The versatility of this beverage allows for numerous customisation options depending on individual taste preferences.\", \"why\": \"uses a conversational tone and acknowledges individuality, similar to NisargSattva's voice\"}\n  ],\n  \"score\": 4\n}",
+    "sharbat-far": "{\n  \"unlike\": [\n    {\"quote\": \"Stir two spoons of sattu into a little water until smooth, then top up the glass.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Begin by adding the sattu to a glass.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Incorporate the lemon juice, cumin powder and black salt, and adjust the seasoning according to your preference.\", \"why\": \"formal tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Sweet or salty, it's your call.\", \"why\": \"informal tone, conversational style\"},\n    {\"quote\": \"Start with a little and add more next time if you like it.\", \"why\": \"informal tone, conversational style\"}\n  ],\n  \"score\": 4\n}",
+    "nani-jar-sample": "{\n  \"unlike\": [\n    {\"quote\": \"On school mornings it was a quick glass of sattu with water and a little jaggery.\", \"why\": \"formal tone\"},\n    {\"quote\": \"In a house with many mouths and long days, that mattered.\", \"why\": \"formal tone\"},\n    {\"quote\": \"We think about that dabba a lot when we roast our own grains.\", \"why\": \"formal tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"On school mornings it was a quick glass of sattu with water and a little jaggery.\", \"why\": \"uses colloquial tone and personal experience\"},\n    {\"quote\": \"Then tell us what your family's sattu story is.\", \"why\": \"inviting and conversational tone\"}\n  ],\n  \"score\": 4\n}",
+    "nani-jar-near": "{\n  \"unlike\": [\n    {\"quote\": \"On school mornings it was a quick glass of sattu with water and a little jaggery.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Its remarkable versatility made it an indispensable component of the traditional Indian household pantry.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Slowly roasted, in small batches, the way it was done at home.\", \"why\": \"formal tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"What we understand now is that nani wasn't following a trend.\", \"why\": \"conversational tone\"},\n    {\"quote\": \"You don't need nani's recipes to start.\", \"why\": \"encouraging tone\"}\n  ],\n  \"score\": 4\n}",
+    "nani-jar-far": "{\n  \"unlike\": [\n    {\"quote\": \"Its principal advantage lies in its long shelf life.\", \"why\": \"formal, lacks warmth\"},\n    {\"quote\": \"Owing to the low moisture content achieved through roasting, the product can be stored for extended periods without refrigeration, which made it particularly suitable for households with limited storage facilities and for consumption during travel.\", \"why\": \"formal, lacks warmth\"},\n    {\"quote\": \"Historical accounts indicate that sattu was consumed in a variety of forms.\", \"why\": \"formal, lacks warmth\"}\n  ],\n  \"like\": [\n    {\"quote\": \"The continued use of sattu may be attributed to the same characteristics that sustained its traditional role: convenience, storability and the capacity to provide satiety with minimal preparation.\", \"why\": \"warm, conversational tone\"},\n    {\"quote\": \"Producers who continue to roast grains in small batches seek to preserve the sensory characteristics associated with the traditional process.\", \"why\": \"warm, conversational tone\"}\n  ],\n  \"score\": 4\n}",
+    "breakfast-sample": "{\n  \"unlike\": [\n    {\"quote\": \"Stir two spoons of sattu into a little water until smooth, then top up the glass.\", \"why\": \"formal tone\"},\n    {\"quote\": \"The parathas come out with a nutty, roasted taste, and nobody at the table needs to know why.\", \"why\": \"salesy tone\"},\n    {\"quote\": \"The filling should hold together when you press it in your fist.\", \"why\": \"informal, almost childlike tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"It's two in the afternoon, the fan is doing its best, and nobody in the house wants a heavy lunch.\", \"why\": \"conversational tone\"},\n    {\"quote\": \"That's it. Drink it while it's cold.\", \"why\": \"simple, direct language\"}\n  ],\n  \"score\": 4\n}",
+    "breakfast-near": "{\n  \"unlike\": [\n    {\"quote\": \"This is when the steel dabba of sattu comes down from the shelf.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Stir two spoons of sattu into a little water until smooth, then top up the glass.\", \"why\": \"salesy language\"},\n    {\"quote\": \"The parathas come out with a nutty, roasted taste that will absolutely blow your mind!\", \"why\": \"overly enthusiastic language\"}\n  ],\n  \"like\": [\n    {\"quote\": \"It's two in the afternoon, the fan is doing its best, and nobody in the house wants a heavy lunch.\", \"why\": \"conversational tone\"},\n    {\"quote\": \"Some of us like it thick, almost like a lassi.\", \"why\": \"flexible and conversational\"}\n  ],\n  \"score\": 4\n}",
+    "breakfast-far": "{\n  \"unlike\": [\n    {\"quote\": \"Want to take your parathas to the next level? Swap some of your atta for sattu!\", \"why\": \"formal, salesy tone\"},\n    {\"quote\": \"This one's a total showstopper!\", \"why\": \"overly promotional language\"},\n    {\"quote\": \"Why settle for boring mornings when you could have THIS?\", \"why\": \"salesy, generic tone\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Just two spoons of sattu, a splash of water, stir, top up, DONE!\", \"why\": \"informal, conversational tone, similar to the brand's tone\"},\n    {\"quote\": \"The result? A nutty, roasted flavour your family will go absolutely wild for.\", \"why\": \"similar sentence structure and rhythm to the brand's samples\"}\n  ],\n  \"score\": 4\n}",
+    "namkeen-hinglish-sample": "{\n  \"unlike\": [\n    {\"quote\": \"Bas, ho gaya. Thanda thanda pee jaiye.\", \"why\": \"formal tone\"},\n    {\"quote\": \"Kisi ko gaadha pasand hai, lassi jaisa.\", \"why\": \"informal phrase\"},\n    {\"quote\": \"Thoda pyaaz aur hari mirch kaat kar daaliye, toh yeh bilkul gaon wala sharbat ban jaata hai.\", \"why\": \"informal phrase\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Pehle sattu glass mein daaliye. Thoda sa paani daal kar achhe se ghol banaiye, bilkul waise jaise pakode ke liye besan gholte hain.\", \"why\": \"similar sentence structure and rhythm\"},\n    {\"quote\": \"Ab baaki paani daaliye aur phir se milaiye.\", \"why\": \"similar sentence structure and rhythm\"}\n  ],\n  \"score\": 4\n}",
+    "namkeen-hinglish-near": "{\n  \"unlike\": [\n    {\"quote\": \"Bas, ho gaya. Yeh amazing drink aapki garmi ko ek dum gayab kar dega!\", \"why\": \"formal, salesy tone\"},\n    {\"quote\": \"Kisi ko gaadha pasand hai, lassi jaisa.\", \"why\": \"informal, colloquial language\"},\n    {\"quote\": \"Yeh woh sharbat hai jo nani banati thi.\", \"why\": \"informal, first person singular pronoun\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Bas, ho gaya. Yeh amazing drink aapki garmi ko ek dum gayab kar dega!\", \"why\": \"encouraging, motivational tone\"},\n    {\"quote\": \"Kisi ko gaadha pasand hai, lassi jaisa.\", \"why\": \"relaxed, conversational tone\"}\n  ],\n  \"score\": 4\n}",
+    "namkeen-hinglish-far": "{\n  \"unlike\": [\n    {\"quote\": \"Sarvapratham sattu ko glass mein daalein.\", \"why\": \"formal, lacks warmth\"},\n    {\"quote\": \"Tatpashchat alp maatra mein jal milakar ek samaan ghol taiyaar karein, jisse peya mein gaanthein na banein.\", \"why\": \"formal, lacks warmth\"},\n    {\"quote\": \"Antatah pudina ke patton se sajaayein.\", \"why\": \"formal, lacks warmth\"}\n  ],\n  \"like\": [\n    {\"quote\": \"Sattu ka namkeen sharbat ek paramparik peya hai, jiska sevan Bharat ke anek kshetron mein grishm ritu ke dauran kiya jaata hai.\", \"why\": \"warm, traditional\"},\n    {\"quote\": \"Vyaktigat ruchi ke anusaar peya ki gaadhata mein parivartan kiya ja sakta hai.\", \"why\": \"warm, conversational\"}\n  ],\n  \"score\": 4\n}",
+    "post-4-draft": "{\n  \"unlike\": [\n    {\"quote\": \"A chilled glass of sattu sharbat keeps us fresh and hydrated throughout the day, providing a cooling effect.\", \"why\": \"too formal and salesy\"},\n    {\"quote\": \"Sattu is a delicious and healthy drink.\", \"why\": \"too generic and lacks the brand's tone\"},\n    {\"quote\": \"Sattu cools the stomach.\", \"why\": \"too simplistic and lacks depth\"}\n  ],\n  \"like\": [\n    {\"quote\": \"As the temperature rises, our minds turn to cooling and comforting foods that bring us relief from the heat.\", \"why\": \"similar tone and language to the brand's samples\"},\n    {\"quote\": \"At NisargSattva, our multigrain sattu is a source of protein.\", \"why\": \"similar language and tone to the brand's samples\"}\n  ],\n  \"score\": 4\n}"
+  }
+}

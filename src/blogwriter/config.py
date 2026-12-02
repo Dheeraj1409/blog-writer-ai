@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     image_calls_at_once: int = 2  # one call per picture, its options together
     image_timeout_s: float = 120.0
 
+    # The voice-match judge (voicematch.py): the brand's samples it compares a draft with, words
+    # of each, and words of the draft it reads (whole sections, the opening and closing first).
+    # Sized for llama3.2's 4,096 tokens: about 2,200 in. A hosted judge takes the whole post.
+    judge_samples: int = 2
+    judge_sample_words: int = 250
+    judge_draft_words: int = 700
+
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead
     max_attempts: int = 3  # per stage, crashes included; then the post fails

@@ -45,3 +45,19 @@ checks:
   - run: factcheck-llama32
     metric: false_failures
     ceiling: 13
+
+  # The voice-match judge on evals/voice.yaml (voicematch.py v2, llama3.2): the pairs it ranks as
+  # they were made, sample > near > far. llama3.2 says "most" sentences sound like another
+  # writer for 12 of 13 texts (v1 gave all 13 a 4): it can't rank them, and its score on a post
+  # means little. Floor one pair under this run; a hosted judge should rank all 12.
+  - run: voice-llama32
+    metric: ordered
+    floor: 0.083
+    target: 1.0
+  # The spec's calibration: the judge within a point of the person's own rating 85% of the time.
+  # No text is rated yet (`human` in evals/voice.yaml): reported, not blocking.
+  - run: voice-llama32
+    metric: within_1
+    floor: 0.85
+    target: 0.85
+    blocking: false

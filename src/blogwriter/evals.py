@@ -15,6 +15,12 @@ checker is shown, each sentence labelled supported, partly, unsupported or not a
 `run_factcheck` puts each part through the fact-checker's own prompt and audit, and scores its
 verdicts against the labels; the error that matters is a false Supported.
 
+The voice set (evals/voice.yaml): the brand's samples, each with a rewrite near its voice and
+one far from it (the same post in another voice), and drafts the pipeline wrote. `run_voice` puts
+each through the voice-match judge, compared with the set's other samples, never its own;
+`score_voice` counts the pairs it ranks sample > near > far, and, once a person has rated items
+1-5, how often it lands within a point of them (the spec's calibration).
+
 The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
 them, each labelled in place. A claim-checker sees each draft as units (claims.units) and
 answers with unit numbers; `score_claims` counts the seeded claims it missed (the spec's target
@@ -54,6 +60,9 @@ from blogwriter import (
     outline,
     pipeline,
     research,
+    scorecard,
+    voice,
+    voicematch,
     writer,
 )
 from blogwriter import brief as briefs
@@ -63,6 +72,7 @@ from blogwriter.config import ROLES, Settings
 TOPICS = Path("evals/topics.yaml")
 RISKY = Path("evals/risky.yaml")
 FACTCHECK = Path("evals/factcheck.yaml")
+VOICE = Path("evals/voice.yaml")
 RUNS = Path("evals/runs")
 
 # The version of each prompt (and of the claim rules) the code has now. A run records the
@@ -78,6 +88,7 @@ VERSIONS: dict[str, str] = {
     "claimcheck": claimcheck.CLAIMCHECK_VERSION,
     "rewrite": writer.REWRITE_VERSION,
     "pictures": images.WORDS_VERSION,
+    "voice-match": voicematch.JUDGE_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -674,6 +685,7 @@ async def score_topics(conn: psycopg.AsyncConnection, name: str, topics: TopicSe
                 "research": await _research(conn, post_id, research_post),
                 "outline": await _outline(conn, post_id, slug, profile),
                 "draft": await _draft(conn, post_id),
+                "score": await _score(conn, post_id),
             }
         )
     all_posts = [p[0] for p in posts] + [p[7] for p in posts if p[7] is not None]
@@ -859,6 +871,38 @@ async def _draft(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
     return scores | await _stage_calls(conn, post_id, "draft", started, finished)
 
 
+async def _score(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
+    """The scorecard (F7), as the score stage made it, and the stage's time and calls."""
+    cur = await conn.execute(
+        "SELECT output, started_at, finished_at FROM stage_runs"
+        " WHERE post_id = %s AND stage = 'score' AND finished_at IS NOT NULL",
+        (post_id,),
+    )
+    if (row := await cur.fetchone()) is None:
+        return None
+    output, started, finished = row
+    return score_card(scorecard.Scorecard.model_validate(output)) | await _stage_calls(
+        conn, post_id, "score", started, finished
+    )
+
+
+def score_card(card: scorecard.Scorecard) -> dict:
+    return {
+        "seo": card.seo,
+        "checks": {c.name: c.passed for c in card.checks},
+        "voice": card.voice.score,
+        "voice_independent": card.voice.independent,
+        "claim_safety": card.claim_safety.passed,
+        "reading_grade": card.reading_grade,
+        "sentence_words": card.sentence_words,
+        "links_internal": card.links.internal,
+        "links_external": card.links.external,
+        "sites": len(card.links.sites),
+        "must_fixes": len(card.must),
+        "fixes": len(card.fixes),
+    }
+
+
 # The pictures (F6), as code can check them: the spec's cover and 2-4 pictures, each with alt
 # text, a caption and the keyword in its file name, within the budget. Whether an image breaks a
 # rule (text, a face, a logo) only a person can see.
@@ -1001,7 +1045,41 @@ def _summary(items: list[dict]) -> dict:
         lang: _draft_summary([i["draft"] for i in drafted if i["language"] == lang])
         for lang in ("en", "hinglish")
     }
+    scored = [i for i in items if i.get("score") is not None]
+    out["score"] = _score_summary([i["score"] for i in scored])
+    out["score"]["by_language"] = {
+        lang: _score_summary([i["score"] for i in scored if i["language"] == lang])
+        for lang in ("en", "hinglish")
+    }
     return out
+
+
+def _score_summary(ss: list[dict]) -> dict:
+    if not ss:
+        return {"posts": 0}
+    voices = [s["voice"] for s in ss if s["voice"] is not None]
+    return {
+        "posts": len(ss),
+        # The spec's SEO checklist (target 90%): the share of its checks a post passes, on
+        # average.
+        "seo": round(statistics.fmean(s["seo"] for s in ss), 3),
+        "checks": {
+            c: _share(sum(s["checks"].get(c, False) for s in ss), len(ss))
+            for c in scorecard.SEO_CHECKS
+        },
+        # The spec's voice match (target: an average of 4 or more), by the judge.
+        "voice_mean": round(statistics.fmean(voices), 2) if voices else None,
+        "voice_scored": len(voices),
+        "voice_independent": sum(s["voice_independent"] for s in ss),
+        "claim_safety_passed": sum(s["claim_safety"] for s in ss),
+        "must_fixes": sum(s["must_fixes"] for s in ss),
+        "fixes": sum(s["fixes"] for s in ss),
+        "minutes_median": round(statistics.median(s["minutes"] for s in ss), 1),
+        "calls": sum(s["calls"] for s in ss),
+        "failed_calls": sum(s["failed_calls"] for s in ss),
+        "tokens_in": sum(s["tokens_in"] for s in ss),
+        "tokens_out": sum(s["tokens_out"] for s in ss),
+    }
 
 
 def _pictures_summary(ps: list[dict]) -> dict:
@@ -1287,6 +1365,187 @@ def _passes(verdict: str | None) -> bool | None:
     if verdict == "not_a_fact":
         return None
     return verdict == "supported"
+
+
+# The voice set
+
+VoiceKind = Literal["sample", "near", "far", "draft"]
+_ORDER: dict[str, int] = {"sample": 0, "near": 1, "far": 2}
+
+
+class VoiceItem(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    language: Literal["en", "hinglish"]
+    kind: VoiceKind  # how it was made: one of the brand's samples, a rewrite, a draft
+    of: str | None = None  # a rewrite's sample (its id): never shown to the judge with it
+    voice: str = ""  # the voice a rewrite was made in
+    post: int | None = None  # a draft's post
+    human: int | None = Field(default=None, ge=1, le=5)  # the person's rating
+    text: str = Field(min_length=1)
+
+
+class VoiceSet(_Strict):
+    brand: str
+    audience: str
+    items: list[VoiceItem]
+
+    @model_validator(mode="after")
+    def _families(self) -> "VoiceSet":
+        ids = [i.id for i in self.items]
+        if dupes := [i for i, n in Counter(ids).items() if n > 1]:
+            raise ValueError(f"two items share an id: {', '.join(dupes)}")
+        samples = {i.id for i in self.items if i.kind == "sample"}
+        for i in self.items:
+            if (i.kind in ("near", "far")) != (i.of is not None):
+                raise ValueError(f"{i.id}: a near or far rewrite names its sample (of), no other")
+            if i.of is not None and i.of not in samples:
+                raise ValueError(f"{i.id}: of {i.of!r} isn't a sample in the set")
+        return self
+
+    @property
+    def samples(self) -> list[voice.Sample]:
+        """The set's samples, as the brand's would be (file = the item's id)."""
+        return [
+            voice.Sample(file=i.id, title=i.id, language=i.language, text=i.text)
+            for i in self.items
+            if i.kind == "sample"
+        ]
+
+    def pairs(self) -> list[tuple[str, str]]:
+        """(higher, lower) as made: each sample over its near and far rewrites, near over far."""
+        out = []
+        for s in (i for i in self.items if i.kind == "sample"):
+            family = sorted(
+                [s, *(i for i in self.items if i.of == s.id)], key=lambda i: _ORDER[i.kind]
+            )
+            out += [(a.id, b.id) for n, a in enumerate(family) for b in family[n + 1 :]]
+        return out
+
+
+def load_voice(path: Path = VOICE) -> VoiceSet:
+    return VoiceSet.model_validate(yaml.safe_load(path.read_text()))
+
+
+def voice_call(item: VoiceItem, voices: VoiceSet, s: dict) -> tuple[list, str]:
+    """ITEM's judge call, with the set's other samples (never its own, or its rewrite's), and
+    the excerpt of it the judge reads. S: the judge settings the run was made with."""
+    leave_out = item.of or (item.id if item.kind == "sample" else None)
+    refs = voicematch.references(voices.samples, item.language, s["judge_samples"], leave_out)
+    shown = voicematch.excerpt(item.text, s["judge_draft_words"])
+    sent = voicematch.messages(
+        shown, item.language, refs, name=voices.brand, audience=voices.audience, guide=None,
+        sample_words=s["judge_sample_words"],
+    )  # fmt: skip
+    return sent, shown
+
+
+async def run_voice(
+    conn: psycopg.AsyncConnection | None,
+    client: AsyncOpenAI,
+    model: str,
+    name: str,
+    voices: VoiceSet,
+    settings: Settings,
+    path: Path = VOICE,
+) -> dict:
+    """Each item judged as a draft is (voicematch.py's prompt and audit), scored: the run as
+    saved, with the replies, so a change to the audit is scored on them again for nothing."""
+    s = {k: getattr(settings, k) for k in ("judge_samples", "judge_sample_words",
+                                           "judge_draft_words")}  # fmt: skip
+    replies: dict[str, str] = {}
+    answered: set[str] = set()
+    for item in voices.items:
+        sent, _ = voice_call(item, voices, s)
+        call = gateway.Call(
+            role="judge", prompt="voice-match", version=voicematch.JUDGE_VERSION,
+            user_id="evals", step=f"voice:{item.id}",
+        )  # fmt: skip
+        reply = await gateway.chat(
+            conn, client, sent, call, model=model, cache="off", **voicematch.params()
+        )
+        answered.add(reply.model)
+        replies[item.id] = reply.choices[0].message.content or ""
+    run = {
+        "name": name,
+        "set": "voice",
+        "testset_sha256": sha256(path),
+        "models": {"judge": sorted(answered)},
+        "versions": {"voice-match": [voicematch.JUDGE_VERSION]},
+        "settings": s,
+        "replies": replies,
+    }
+    return rescore_voice(run, voices, path)
+
+
+def rescore_voice(run: dict, voices: VoiceSet, path: Path = VOICE) -> dict:
+    """RUN's saved replies audited and scored as the code is now, with no calls. Refused if the
+    set or the prompt changed since."""
+    if run.get("testset_sha256") != sha256(path):
+        raise ValueError(f"{path} changed since run {run['name']}: run it again")
+    if run.get("versions", {}).get("voice-match") != [voicematch.JUDGE_VERSION]:
+        raise ValueError(f"run {run['name']} was made with another voice-match prompt: run again")
+    if "replies" not in run:
+        raise ValueError(f"run {run['name']} has no saved replies: run it again")
+    found = {}
+    for item in voices.items:
+        _, shown = voice_call(item, voices, run["settings"])
+        found[item.id] = voicematch.audit(factcheck.parse(run["replies"][item.id]), shown)
+    made = datetime.now(UTC).isoformat(timespec="seconds")
+    kept = {k: v for k, v in run.items() if k not in ("made", "items", "summary", "replies")}
+    return kept | {"made": made} | score_voice(voices, found) | {"replies": run["replies"]}
+
+
+def score_voice(voices: VoiceSet, found: dict[str, voicematch.Verdict]) -> dict:
+    """The judge's scores: the pairs it ranks as they were made (sample > near > far), its mean
+    by kind, and its agreement with the person's ratings where there are some."""
+    items = [
+        {
+            "id": i.id, "kind": i.kind, "language": i.language, "voice": i.voice,
+            "judge": found[i.id].score, "human": i.human,
+            "unlike": [q.model_dump() for q in found[i.id].unlike],
+            "dropped": found[i.id].dropped,
+        }
+        for i in voices.items
+    ]  # fmt: skip
+    scores = {i.id: found[i.id].score for i in voices.items}
+    right = ties = wrong = unscored = 0
+    for hi, lo in voices.pairs():
+        a, b = scores[hi], scores[lo]
+        if a is None or b is None:
+            unscored += 1
+        elif a > b:
+            right += 1
+        elif a == b:
+            ties += 1
+        else:
+            wrong += 1
+    pairs = len(voices.pairs())
+    rated = [(scores[i.id], i.human) for i in voices.items if i.human is not None]
+    judged = [(j, h) for j, h in rated if j is not None]
+    by_kind = {
+        kind: voicematch.mean([scores[i.id] for i in voices.items if i.kind == kind])
+        for kind in ("sample", "near", "far", "draft")
+    }
+    return {
+        "items": items,
+        "summary": {
+            "items": len(voices.items),
+            "scored": sum(v is not None for v in scores.values()),
+            "mean_by_kind": by_kind,
+            # Pairs ranked as made (sample > near > far): a judge that hears voice gets them all.
+            "pairs": pairs,
+            "ordered": _share(right, pairs),
+            "ties": ties,
+            "reversed": wrong,
+            "unscored_pairs": unscored,
+            "dropped_quotes": sum(found[i.id].dropped for i in voices.items),
+            # The spec's calibration: within a point of the person's rating 85% of the time.
+            "rated": len(rated),
+            "within_1": _share(sum(abs(j - h) <= 1 for j, h in judged), len(rated)),
+            "exact": _share(sum(j == h for j, h in judged), len(rated)),
+            "bias": round(statistics.fmean(j - h for j, h in judged), 2) if judged else None,
+        },
+    }
 
 
 async def runs(conn: psycopg.AsyncConnection) -> list[tuple[str, str | None, dict[str, int]]]:

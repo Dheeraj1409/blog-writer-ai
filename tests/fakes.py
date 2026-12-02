@@ -326,3 +326,21 @@ def pictures(body: dict) -> str:
 def _runs(text: str) -> set[tuple[str, ...]]:
     words = re.findall(r"\w+", text.lower())
     return {tuple(words[i : i + 4]) for i in range(len(words) - 3)}
+
+
+def judge(body: dict) -> str:
+    """The voice-match judge: one share worse for each "!" in the post (a voice the brand never
+    shouts in), from "none" (5) to "all" (1); the post's first sentence as unlike the brand, its
+    second as the most like it, and a quote the post doesn't have, which code should drop."""
+    user = body["messages"][1]["content"]
+    post = re.search(r"^PAGE START (\w+) id=post .*?\n(.*)\nPAGE END \1$", user, re.M | re.S)
+    text = post.group(2) if post else ""
+    sentences = re.findall(r"[^.!?\n#][^.!?\n]*[.!?]", text)
+    unlike = [{"quote": s.strip(), "why": "plain"} for s in sentences[:1]]
+    unlike.append({"quote": "A sentence the post never had.", "why": "made up"})
+    like = [{"quote": s.strip(), "why": "warm"} for s in sentences[1:2]]
+    share = ["none", "a few", "about half", "most", "all"][min(4, text.count("!"))]
+    return json.dumps(
+        {"samples_voice": "warm", "post_voice": "plain", "unlike": unlike, "like": like,
+         "share": share}
+    )  # fmt: skip

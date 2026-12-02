@@ -19,6 +19,9 @@ from blogwriter.config import Settings
 from blogwriter.factcheck import Unit
 
 pytestmark = pytest.mark.anyio
+# A worker that runs the draft stage only (`worker --stages draft`): these tests end where the
+# post waits for its scorecard.
+DRAFTING = {"draft": pipeline.draft}
 
 QUOTES = {f.id: f.quote for f in fakes.brief().facts}
 
@@ -292,7 +295,7 @@ async def test_the_worker_saves_the_draft_with_its_fact_check(
         "blogwriter.gateway.make_client", lambda *_, **__: fakes.fake_gateway(requests, reply=model)
     )
     post_id = await _at_draft(conn)
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
     checked = await pipeline.drafted(conn, post_id)
     fc = checked.fact_check
     assert fc.support == 1.0 and set(fc.lines) == {p.key for p in checked.draft.parts}
@@ -338,7 +341,7 @@ async def test_an_eval_run_scores_each_drafts_factual_support(
     monkeypatch.setattr(
         "blogwriter.gateway.make_client", lambda *_, **__: fakes.fake_gateway(requests, reply=model)
     )
-    await worker.run(settings, pipeline.RUNNERS, drain=True)
+    await worker.run(settings, DRAFTING, drain=True)
 
     run = await evals.score_topics(conn, "r1", topics)
     fc = run["items"][0]["draft"]["fact_check"]

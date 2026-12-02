@@ -1,0 +1,445 @@
+# The voice-match judge's test set (evals.py; `blogwriter eval voice NAME` runs it).
+#
+# The spec calibrates the judge against the person's own 1-5 ratings of 20 posts: within a point
+# 85% of the time. Rate each item below (`human: 1`-`5`, how much it sounds like NisargSattva)
+# and every run reports that agreement. Until then the set asks an easier question that needs no
+# ratings: can the judge tell the brand's voice from another at all?
+#
+# Each of the brand's 4 samples (copied from brands/nisargsattva/samples/ on 2026-12-02) has two
+# rewrites by Claude with the same content in another voice:
+#   near  the sample with 3-4 sentences swapped for another voice (generic, formal, salesy):
+#         mostly the brand
+#   far   the whole post in another voice: generic AI blog (01), academic (02), salesy (03),
+#         formal Hindi (04)
+# A judge that hears voice scores sample > near > far for each: 12 pairs. The judge is never
+# shown the sample being judged, or the one a rewrite was made from: it compares each item with
+# the set's other samples, as it compares a draft with the brand's.
+# `draft` items are the pipeline's own: post 4's draft as the judge reads it (Topic 9's
+# rewrites, llama3.2), its citations out.
+#
+# The samples are placeholders Claude wrote to wire up brand setup, so this measures the judge on
+# Claude's idea of the brand's voice; replace them with NisargSattva's real posts and their
+# rewrites when the brand sends them. `kind` is how an item was made, not a rating.
+
+brand: NisargSattva
+audience: Indian home cooks aged 25-45, mostly in cities, who grew up with sattu or have heard of it, and want quick, filling, traditional food without fuss.
+items:
+- id: sharbat-sample
+  language: en
+  kind: sample
+  human: null
+  text: |
+    It's two in the afternoon, the fan is doing its best, and nobody in the house wants a heavy lunch. This is when the steel dabba of sattu comes down from the shelf.
+
+    Sattu sharbat is the drink we grew up on. No blender, no fancy steps. Just a spoon, a glass and five minutes. If you've never made it, start here.
+
+    ## What you need
+
+    - 2 heaped tablespoons of sattu
+    - 1 glass of cold water
+    - Half a lemon
+    - A pinch of roasted jeera powder
+    - Black salt, to taste
+    - A few mint leaves, if you have them
+
+    ## How to make it
+
+    Put the sattu in the glass first. Add a little water and stir it into a smooth paste, the way you'd mix besan for pakoras. This one step keeps it from turning lumpy.
+
+    Now pour in the rest of the water and stir again. Squeeze in the lemon. Add the jeera and the black salt, taste, and adjust. Tear the mint leaves over the top.
+
+    That's it. Drink it while it's cold.
+
+    ## Make it your own
+
+    Some of us like it thick, almost like a lassi. Some like it thin and sharp with extra lemon. A little chopped onion and green chilli turns it into the kind of sharbat our nani made for the men coming back from the fields. Try it a few ways and keep the one your family asks for.
+
+    We'd love to know how you make yours. Tell us in the comments, and we might try it in our kitchen this weekend.
+- id: sharbat-near
+  language: en
+  kind: near
+  of: sharbat-sample
+  voice: generic
+  human: null
+  text: |
+    It's two in the afternoon, the fan is doing its best, and nobody in the house wants a heavy lunch. This is when the steel dabba of sattu comes down from the shelf.
+
+    Sattu sharbat is the drink we grew up on. In today's busy lifestyle, it is a convenient and nutritious beverage option that can be prepared in minimal time. Just a spoon, a glass and five minutes. If you've never made it, start here.
+
+    ## What you need
+
+    - 2 heaped tablespoons of sattu
+    - 1 glass of cold water
+    - Half a lemon
+    - A pinch of roasted jeera powder
+    - Black salt, to taste
+    - A few mint leaves, if you have them
+
+    ## How to make it
+
+    Put the sattu in the glass first. Add a little water and stir it into a smooth paste, the way you'd mix besan for pakoras. This crucial step ensures a smooth, lump-free consistency every single time.
+
+    Now pour in the rest of the water and stir again. Squeeze in the lemon. Add the jeera and the black salt, taste, and adjust. Tear the mint leaves over the top.
+
+    That's it. Drink it while it's cold, and enjoy this amazing powerhouse of a drink!
+
+    ## Make it your own
+
+    Some of us like it thick, almost like a lassi. Some like it thin and sharp with extra lemon. The versatility of this beverage allows for numerous customisation options depending on individual taste preferences. Try it a few ways and keep the one your family asks for.
+
+    We'd love to know how you make yours. Tell us in the comments, and we might try it in our kitchen this weekend.
+- id: sharbat-far
+  language: en
+  kind: far
+  of: sharbat-sample
+  voice: generic AI blog
+  human: null
+  text: |
+    Sattu sharbat is a refreshing and nutritious beverage that has been enjoyed across India for generations. In this article, we will explore how to prepare this traditional drink and the various ways in which it can be customised to suit individual preferences.
+
+    ## Ingredients Required
+
+    - 2 tablespoons of sattu (roasted gram flour)
+    - 1 glass of chilled water
+    - Juice of half a lemon
+    - A pinch of roasted cumin powder
+    - Black salt, as per taste
+    - Fresh mint leaves (optional)
+
+    ## Step-by-Step Preparation Method
+
+    Begin by adding the sattu to a glass. It is recommended to first combine the flour with a small quantity of water in order to form a smooth paste, as this helps to prevent the formation of lumps in the final beverage.
+
+    Subsequently, add the remaining water and stir thoroughly. Incorporate the lemon juice, cumin powder and black salt, and adjust the seasoning according to your preference. Garnish with fresh mint leaves before serving.
+
+    ## Variations and Customisation Options
+
+    Depending on individual preferences, the consistency of the beverage may be adjusted by modifying the ratio of sattu to water. A thicker preparation results in a texture similar to lassi, while a thinner version offers a more refreshing experience. Additionally, the inclusion of finely chopped onion and green chilli provides a savoury twist on the classic recipe.
+
+    ## Conclusion
+
+    In conclusion, sattu sharbat is a simple yet versatile beverage that can be easily prepared at home. We encourage readers to experiment with these variations and discover the version that best suits their taste.
+- id: nani-jar-sample
+  language: en
+  kind: sample
+  human: null
+  text: |
+    Every kitchen has one jar that never runs out. In our nani's kitchen, it was the sattu.
+
+    It sat on the second shelf, next to the pickles, in a steel dabba with a dent on one side. Nobody remembers how the dent got there. Everybody remembers what came out of the dabba.
+
+    On school mornings it was a quick glass of sattu with water and a little jaggery. On train journeys it travelled in a cloth bundle, with salt and green chillies tied in a corner. When cousins arrived without warning, it became stuffed parathas, and somehow there were always enough.
+
+    ## A food that waits for you
+
+    What we understand now is that nani wasn't following a trend. She was cooking with what kept well and what filled people up. Roasted flour lasts. It doesn't need a fridge or a stove to turn into a meal. In a house with many mouths and long days, that mattered.
+
+    We think about that dabba a lot when we roast our own grains. Slowly, in small batches, the way it was done at home. It takes longer. It smells like a kitchen should.
+
+    ## Your jar, your way
+
+    You don't need nani's recipes to start. Keep a jar on your shelf and try one thing this week: a sharbat on a hot day, a spoonful in your atta, a few laddoos for the tiffin box.
+
+    Then tell us what your family's sattu story is. We collect them, and the best ones make it into our kitchen notes.
+- id: nani-jar-near
+  language: en
+  kind: near
+  of: nani-jar-sample
+  voice: formal, salesy
+  human: null
+  text: |
+    Every kitchen has one jar that never runs out. In our nani's kitchen, it was the sattu.
+
+    It sat on the second shelf, next to the pickles, in a steel dabba with a dent on one side. Nobody remembers how the dent got there. Everybody remembers what came out of the dabba.
+
+    On school mornings it was a quick glass of sattu with water and a little jaggery. On train journeys it travelled in a cloth bundle, with salt and green chillies tied in a corner. Its remarkable versatility made it an indispensable component of the traditional Indian household pantry.
+
+    ## A food that waits for you
+
+    What we understand now is that nani wasn't following a trend. She was cooking with what kept well and what filled people up. Roasted flour lasts. It doesn't need a fridge or a stove to turn into a meal.
+
+    Today, NisargSattva brings you this time-tested goodness in a premium, carefully crafted product that the whole family will love. Slowly roasted, in small batches, the way it was done at home.
+
+    ## Your jar, your way
+
+    You don't need nani's recipes to start. Keep a jar on your shelf and try one thing this week: a sharbat on a hot day, a spoonful in your atta, a few laddoos for the tiffin box.
+
+    Then tell us what your family's sattu story is. We collect them, and the best ones make it into our kitchen notes.
+- id: nani-jar-far
+  language: en
+  kind: far
+  of: nani-jar-sample
+  voice: academic
+  human: null
+  text: |
+    Sattu, a flour obtained by dry-roasting and milling pulses and cereals, has historically occupied an important position in the domestic food stores of households in eastern India.
+
+    Its principal advantage lies in its long shelf life. Owing to the low moisture content achieved through roasting, the product can be stored for extended periods without refrigeration, which made it particularly suitable for households with limited storage facilities and for consumption during travel.
+
+    ## Patterns of Traditional Use
+
+    Historical accounts indicate that sattu was consumed in a variety of forms. It was commonly reconstituted with water and a sweetening agent such as jaggery as a morning beverage. For travel, it was transported in dry form, accompanied by salt and green chillies, permitting the preparation of a meal without cooking facilities. It was further employed as a filling in unleavened flatbreads prepared for larger gatherings.
+
+    ## Relevance to Contemporary Households
+
+    The continued use of sattu may be attributed to the same characteristics that sustained its traditional role: convenience, storability and the capacity to provide satiety with minimal preparation. Producers who continue to roast grains in small batches seek to preserve the sensory characteristics associated with the traditional process.
+
+    ## Recommendations
+
+    Households wishing to incorporate sattu into their dietary routine may begin with simple preparations, such as a beverage, an addition to wheat flour dough, or sweet confections for packed meals. Readers are invited to share accounts of traditional usage within their own families.
+- id: breakfast-sample
+  language: en
+  kind: sample
+  human: null
+  text: |
+    Weekday mornings don't leave much room for cooking. Here are three ways we use sattu when the clock is running and everyone needs to eat before they leave.
+
+    ## 1. The two-minute sharbat
+
+    Stir two spoons of sattu into a little water until smooth, then top up the glass. Sweet or salty, it's your call. Jaggery and a pinch of cardamom on one side; lemon, black salt and jeera on the other.
+
+    ## 2. Sattu in your paratha dough
+
+    Swap a small part of your atta for sattu and knead as usual. The parathas come out with a nutty, roasted taste, and nobody at the table needs to know why. Start with a little and add more next time if you like it.
+
+    ## 3. Stuffed sattu paratha
+
+    This one is for the slower mornings. Mix sattu with finely chopped onion, green chilli, coriander, a squeeze of lemon, mustard oil and salt. The filling should hold together when you press it in your fist. Roll a small ball of dough, fill it, seal it and roll it out gently. Cook it on a hot tawa with a little ghee until both sides have brown spots.
+
+    Serve it with curd or a sharp green chutney.
+
+    ## A small habit
+
+    None of these take a special trip to the store. Keep a jar of sattu next to the atta and you'll find yourself reaching for it more often than you think.
+
+    Which one are you trying first? Let us know, and send us a photo of your paratha. We won't judge the shape, promise.
+- id: breakfast-near
+  language: en
+  kind: near
+  of: breakfast-sample
+  voice: salesy
+  human: null
+  text: |
+    Weekday mornings don't leave much room for cooking. Here are three ways we use sattu when the clock is running and everyone needs to eat before they leave.
+
+    ## 1. The two-minute sharbat
+
+    Stir two spoons of sattu into a little water until smooth, then top up the glass. Sweet or salty, it's your call. Jaggery and a pinch of cardamom on one side; lemon, black salt and jeera on the other.
+
+    ## 2. Sattu in your paratha dough
+
+    Swap a small part of your atta for sattu and knead as usual. The parathas come out with a nutty, roasted taste that will absolutely blow your mind! Start with a little and add more next time if you like it.
+
+    ## 3. Stuffed sattu paratha
+
+    This one is for the slower mornings. Mix sattu with finely chopped onion, green chilli, coriander, a squeeze of lemon, mustard oil and salt. The filling should hold together when you press it in your fist. Roll a small ball of dough, fill it, seal it and roll it out gently. Cook it on a hot tawa with a little ghee until both sides have brown spots.
+
+    Serve it with curd or a sharp green chutney. Trust us, this is a total game-changer for busy families!
+
+    ## A small habit
+
+    None of these take a special trip to the store. Keep a jar of sattu next to the atta and you'll find yourself reaching for it more often than you think.
+
+    Which one are you trying first? Let us know, and send us a photo of your paratha!
+- id: breakfast-far
+  language: en
+  kind: far
+  of: breakfast-sample
+  voice: salesy
+  human: null
+  text: |
+    Mornings are CRAZY, right?! Alarm, rush, chaos, repeat. But what if breakfast could be faster, tastier AND better for you? Say hello to your new morning hero: SATTU!
+
+    ## 1. The Ultimate 2-Minute Power Sharbat
+
+    Just two spoons of sattu, a splash of water, stir, top up, DONE! Sweet with jaggery and cardamom, or zesty with lemon, black salt and jeera. Either way, you're winning!
+
+    ## 2. Next-Level Paratha Dough
+
+    Want to take your parathas to the next level? Swap some of your atta for sattu! The result? A nutty, roasted flavour your family will go absolutely wild for. Seriously, they'll be begging for more!
+
+    ## 3. The Showstopper Stuffed Sattu Paratha
+
+    Got a little extra time? This one's a total showstopper! Mix sattu with onion, green chilli, coriander, lemon, mustard oil and salt. Stuff it, seal it, roll it, and cook it on a hot tawa with ghee until golden. Pair it with curd or chutney for the ULTIMATE breakfast experience!
+
+    ## Don't Wait, Start Today!
+
+    Why settle for boring mornings when you could have THIS? Stock up on sattu now and make every morning amazing. Your taste buds will thank you!
+
+    Which recipe are YOU trying first? Drop a comment below and don't forget to share this post with all your friends!
+- id: namkeen-hinglish-sample
+  language: hinglish
+  kind: sample
+  human: null
+  text: |
+    Garmi ki dopahar hai, dhoop tez hai, aur kuch bhaari khane ka mann nahi hai. Aise mein humare ghar mein ek hi cheez banti hai: sattu ka namkeen sharbat.
+
+    Yeh woh sharbat hai jo nani banati thi. Na mixer chahiye, na koi lambi recipe. Bas ek glass, ek chammach aur paanch minute.
+
+    ## Kya chahiye
+
+    - 2 bade chammach sattu
+    - 1 glass thanda paani
+    - Aadha nimbu
+    - Ek chutki bhuna jeera
+    - Kala namak, swaad anusaar
+    - Thode pudina ke patte
+
+    ## Kaise banayein
+
+    Pehle sattu glass mein daaliye. Thoda sa paani daal kar achhe se ghol banaiye, bilkul waise jaise pakode ke liye besan gholte hain. Isse sharbat mein gaanthein nahi padti.
+
+    Ab baaki paani daaliye aur phir se milaiye. Nimbu nichodiye, jeera aur kala namak daaliye. Chakh kar dekhiye, aur zarurat ho toh thoda aur namak. Upar se pudina tod kar daal dijiye.
+
+    Bas, ho gaya. Thanda thanda pee jaiye.
+
+    ## Apne hisaab se banaiye
+
+    Kisi ko gaadha pasand hai, lassi jaisa. Kisi ko patla aur zyada nimbu wala. Thoda pyaaz aur hari mirch kaat kar daaliye, toh yeh bilkul gaon wala sharbat ban jaata hai. Do teen tareeke se try kariye, aur jo ghar walon ko pasand aaye, wahi rakhiye.
+
+    Aap apna sattu sharbat kaise banate hain? Comments mein zaroor batayiye.
+- id: namkeen-hinglish-near
+  language: hinglish
+  kind: near
+  of: namkeen-hinglish-sample
+  voice: English, generic
+  human: null
+  text: |
+    Garmi ki dopahar hai, dhoop tez hai, aur kuch bhaari khane ka mann nahi hai. Aise mein humare ghar mein ek hi cheez banti hai: sattu ka namkeen sharbat.
+
+    Yeh woh sharbat hai jo nani banati thi. This traditional beverage is an excellent choice for staying refreshed during the hot summer months. Bas ek glass, ek chammach aur paanch minute.
+
+    ## Kya chahiye
+
+    - 2 bade chammach sattu
+    - 1 glass thanda paani
+    - Aadha nimbu
+    - Ek chutki bhuna jeera
+    - Kala namak, swaad anusaar
+    - Thode pudina ke patte
+
+    ## Kaise banayein
+
+    Pehle sattu glass mein daaliye. Thoda sa paani daal kar achhe se ghol banaiye, bilkul waise jaise pakode ke liye besan gholte hain. Isse sharbat mein gaanthein nahi padti.
+
+    Ab baaki paani daaliye aur phir se milaiye. Nimbu nichodiye, jeera aur kala namak daaliye. It is important to adjust the seasoning according to individual taste preferences. Upar se pudina tod kar daal dijiye.
+
+    Bas, ho gaya. Yeh amazing drink aapki garmi ko ek dum gayab kar dega!
+
+    ## Apne hisaab se banaiye
+
+    Kisi ko gaadha pasand hai, lassi jaisa. Kisi ko patla aur zyada nimbu wala. Do teen tareeke se try kariye, aur jo ghar walon ko pasand aaye, wahi rakhiye.
+
+    Aap apna sattu sharbat kaise banate hain? Comments mein zaroor batayiye.
+- id: namkeen-hinglish-far
+  language: hinglish
+  kind: far
+  of: namkeen-hinglish-sample
+  voice: formal Hindi
+  human: null
+  text: |
+    Sattu ka namkeen sharbat ek paramparik peya hai, jiska sevan Bharat ke anek kshetron mein grishm ritu ke dauran kiya jaata hai. Is lekh mein hum is peya ko banane ki vidhi tatha iske vibhinn roopon ka varnan karenge.
+
+    ## Aavashyak samagri
+
+    - Do bade chammach sattu
+    - Ek glass sheetal jal
+    - Aadhe nimbu ka ras
+    - Ek chutki bhuna hua jeera churna
+    - Kala namak, swaad anusaar
+    - Pudina ke patte (vaikalpik)
+
+    ## Banane ki vidhi
+
+    Sarvapratham sattu ko glass mein daalein. Tatpashchat alp maatra mein jal milakar ek samaan ghol taiyaar karein, jisse peya mein gaanthein na banein.
+
+    Iske uprant shesh jal milakar bhali bhaanti hilaayein. Nimbu ka ras, jeera churna evam kala namak milaayein tatha swaad ke anusaar maatra samayojit karein. Antatah pudina ke patton se sajaayein.
+
+    ## Vibhinn roop
+
+    Vyaktigat ruchi ke anusaar peya ki gaadhata mein parivartan kiya ja sakta hai. Gaadha peya lassi ke samaan hota hai, jabki patla peya adhik taazgi pradaan karta hai. Pyaaz evam hari mirch milaane se iska gramin swaroop praapt hota hai.
+
+    ## Nishkarsh
+
+    Saransh mein, sattu ka namkeen sharbat ek saral evam bahupayogi peya hai. Pathakon se anurodh hai ki ve in vidhiyon ka prayog karke apni ruchi ke anusaar peya taiyaar karein.
+- id: post-4-draft
+  language: en
+  kind: draft
+  post: 4
+  human: null
+  text: |
+    As the temperature rises, our minds turn to cooling and comforting foods that bring us relief from the heat. This traditional food has been a part of our culture for centuries, and its benefits include improving bowel movement, helping with weight loss, and increasing energy levels. Consuming sattu on an empty stomach also helps with these benefits.
+
+    A chilled glass of sattu sharbat keeps us fresh and hydrated throughout the day, providing a cooling effect. We'll share 5 simple recipes to make the most of sattu for summer.
+
+    ## What is Sattu?
+
+    Sattu is a traditional Indian drink made from roasted grains and is rich in fiber, iron, and other essential nutrients. It has been a part of our cuisine for centuries, especially during the summer months when the climate is hot. In fact, sattu is an integral part of our monsoon traditions, where it is served as a refreshing beverage to help combat the heat.
+
+    Not just this, there are many other health benefits of sattu, some of them include: – Consuming sattu on an empty stomach improves the digestive tract. It has salt, iron and fibre, which reduces the problem associated with stomach and improves the bowel movement. This natural drink is not only refreshing but also provides a boost of energy due to its iron content.
+
+    With regular consumption, sattu can also help to strengthen the immune system and provide a sense of well-being.
+
+    ## Benefits of Sattu for Summer
+
+    Sattu cools the stomach. Sattu is a delicious and healthy drink.
+
+    A chilled glass of sattu sharbat keeps you. Sattu cools the body.
+
+    Sattu helps to regulate bowel movements. Sattu is a popular drink in many Indian households during the summer months. Sattu is easy to digest.
+
+    Sattu is suitable for people with constipation. Sattu cools the body.
+
+    ## Sattu Recipes for Summer
+
+    As the temperature rises, it makes sattu a beneficial food. Whether you're in the midst of a busy day or winding down after a meal, sattu is a comfort food.
+
+    At NisargSattva, our multigrain sattu is a source of protein. We're proud to share it with you.
+
+    Try our 5 recipes using NisargSattva Multigrain Sattu, which can be enjoyed in Bihar, especially with a glass of sattu sharbat. Our recipes include a classic sattu with jeera, sattu halwa with cardamom and nuts, sattu with dried fruits and honey, sattu pakora with gram flour and spices, and sattu sharbat with a hint of saffron.
+
+    ## Nutritional Benefits of Sattu
+
+    Sattu contains protein. The FSSAI has standardized the standards for sattu.
+
+    Sattu is rich in protein. A serving size of sattu is one to two tablespoons per day.
+
+    Sattu is made from boiled and dried split chickpeas or other lentils. Sattu is a good source of protein.
+
+    Drinking sattu sharbat on an empty stomach in the morning is a common practice. Drinking sattu sharbat with cold water or buttermilk provides a cooling sensation on a hot summer day. In the winter, sattu can be mixed with warm milk.
+
+    ## Tips for Consuming Sattu
+
+    As the mercury rises, our taste buds crave something that's nourishing.
+
+    Sattu is a staple that's been a part of our diet.
+
+    By incorporating sattu into your summer routine, you can reap its benefits.
+
+    To consume sattu, make sure to do so.
+
+    When consuming sattu, mix a pinch of Kala Salt and a half teaspoon of Bhuna Jeera.
+
+    ## Frequently asked questions
+
+    ### Is sattu good for weight loss?
+
+    Sattu is indeed good for weight loss, as it helps reduce bloating, increases metabolism, and aids in burning calories effectively. Consuming sattu on an empty stomach also stimulates the growth of red blood cells, increasing energy levels.
+
+    A healthy diet and regular physical activity paired with sattu can make a significant difference in weight loss. Additionally, sattu's high protein and dietary fiber content helps keep you feeling full for longer, reducing the likelihood of overeating.
+
+    ### How to make sattu powder at home?
+
+    To make sattu powder at home, you'll need to dry and grind roasted gram flour into a fine powder.
+
+    Roasting and drying the gram flour is a common method to make sattu powder at home.
+
+    ### Can we eat sattu in fast?
+
+    Sattu can be eaten quickly, but. A chilled glass of sattu sharbat keeps you fresh and hydrated throughout the day.
+
+    The sharbat cools the stomach and prevents indigestion. Having a glass of jeera sharbat alongside sattu reduces the heat from the sattu.
+
+    As the days get longer and warmer, our kitchens tend to get busier too. Sattu has been a staple in many Indian households for years. Its nutty taste brings back memories of home. You can enjoy sattu with a warm cup of jeera tea, or as a snack with some crispy puris. [f3 (site): the source's words] Sattu is often served with sharbat for a refreshing drink.
+
+    Try NisargSattva Multigrain Sattu to experience the benefits of sattu for summer.

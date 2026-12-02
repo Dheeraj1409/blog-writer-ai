@@ -76,7 +76,11 @@ def test_a_check_needs_one_bound() -> None:
 
 def test_the_committed_runs_pass_the_committed_gate() -> None:
     """A change to the claim rules or the risky drafts must come with a fresh run that still
-    passes."""
+    passes. A check that isn't blocking (the voice judge against ratings no one has given yet)
+    is reported only, as `eval gate` reports it."""
     results = gate.judge(gate.load())
     assert results
-    assert [(r.check.run, r.check.metric, r.why) for r in results if not r.ok] == []
+    blocked = [
+        (r.check.run, r.check.metric, r.why) for r in results if not r.ok and r.check.blocking
+    ]
+    assert blocked == []

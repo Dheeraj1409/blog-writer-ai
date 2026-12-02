@@ -23,7 +23,10 @@ blogwriter post claims  each risky sentence: the rules it breaks, why, a safer w
 blogwriter post images  a draft's pictures: each one's options, file name, alt text, caption
                         (--save DIR: every option as a file, to look at before picking)
 blogwriter post pick    pick an option for a picture, before the final approval
-blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
+blogwriter post score   a post's scorecard: the SEO checklist, reading level, links, voice match,
+                        claim safety, and the fixes, the ones before publishing first
+blogwriter approve      approve the outline (--outline FILE: as edited), or the final post (with
+                        fixes it lists before publishing: --anyway)
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
@@ -35,6 +38,7 @@ blogwriter eval claims  run the claim rules (--checker rules) or the claim-check
                         model (--checker model), on the risky drafts and save the run
 blogwriter eval factcheck  run the fact-checker on its labelled set and save the run
 blogwriter eval spotcheck  score a person's labels on `post factcheck --yaml` files
+blogwriter eval voice   run the voice-match judge on evals/voice.yaml and save the run
 blogwriter eval gate    hold the saved runs to evals/gate.yaml (no model, no database)
 blogwriter eval list    the eval runs and their posts' states
 """
@@ -70,7 +74,9 @@ from blogwriter import (
     jobs,
     outline,
     pipeline,
+    scorecard,
     search,
+    voicematch,
     web,
     worker,
     writer,
@@ -165,12 +171,18 @@ def main() -> None:
     picking.add_argument("post_id", type=int)
     picking.add_argument("picture", help="cover, or the section it follows: section-3")
     picking.add_argument("option", type=int)
+    scoring = actions.add_parser("score", help="a post's scorecard and its fixes")
+    scoring.add_argument("post_id", type=int)
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
     approval.add_argument("post_id", type=int)
     approval.add_argument(
         "--outline", type=Path, metavar="FILE", help="the outline as edited (`post outline --yaml`)"
     )
+    approval.add_argument(
+        "--anyway", action="store_true",
+        help="approve the final post though its scorecard lists fixes before publishing",
+    )  # fmt: skip
     for name, text in [
         ("retry", "queue a failed post again, at the stage it failed"),
         ("cancel", "stop a post"),
@@ -215,6 +227,13 @@ def main() -> None:
         "spotcheck", help="score a person's labels on `post factcheck --yaml` files"
     )
     spot.add_argument("files", nargs="+", type=Path, metavar="FILE")
+    judged = actions.add_parser(
+        "voice", help="run the voice-match judge on evals/voice.yaml and save the run"
+    )
+    judged.add_argument("name", help="the run's name, e.g. voice-llama32")
+    judged.add_argument(
+        "--again", action="store_true", help="re-score the saved run's replies: no model calls"
+    )
     actions.add_parser("gate", help="hold the saved runs to evals/gate.yaml")
     actions.add_parser("list", help="the eval runs")
 
@@ -475,6 +494,8 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _images(conn, args.post_id, args.save)
         elif args.action == "pick":
             return await _pick(conn, args.post_id, args.picture, args.option)
+        elif args.action == "score":
+            return await _score(conn, args.post_id)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -732,6 +753,58 @@ def _claim_line(cc: claimcheck.Report) -> str:
     )  # fmt: skip
 
 
+async def _score(conn: psycopg.AsyncConnection, post_id: int) -> int:
+    card = await pipeline.scored(conn, post_id)
+    print(f"scorecard of post {post_id}: {card.title} ({card.language})")
+    passed = sum(c.passed for c in card.checks)
+    print(
+        f"\nSEO checklist: {passed} of {len(card.checks)} ({card.seo:.0%}; the spec's target 90%)"
+    )
+    for c in card.checks:
+        print(f"  {'pass' if c.passed else 'FAIL'}  {scorecard.SEO_CHECKS[c.name]}: {c.found}")
+    grade = f"grade {card.reading_grade:g}, " if card.reading_grade is not None else ""
+    print(f"\nreading: {grade}{card.sentence_words:g} words a sentence")
+    print(f"links:   {card.links.internal} internal, {card.links.external} external to"
+          f" {', '.join(card.links.sites) or 'no other site'}")  # fmt: skip
+    v = card.voice
+    by = ", ".join(v.models) + ("" if v.independent else " (not independent of the writer)")
+    print(f"\nvoice match: {v.score if v.score is not None else 'unscored'} of 5 (the spec's"
+          f" target: 4 or more on average), by {by}, against {', '.join(v.samples)};"
+          f" read {v.excerpt_words} of {v.draft_words} words")  # fmt: skip
+    print(
+        f"  style:  {v.style.sentence_words:g} words a sentence (the brand"
+        f" {v.brand_style.sentence_words:g}), {v.style.paragraph_sentences:g} sentences a"
+        f" paragraph ({v.brand_style.paragraph_sentences:g}), 'you' {v.style.you_per_100_words:g}"
+        f" per 100 words ({v.brand_style.you_per_100_words:g}),"
+        f" {v.style.exclamations_per_100_sentences:g}% exclamations"
+        f" ({v.brand_style.exclamations_per_100_sentences:g}%)"
+    )
+    if v.post_voice or v.samples_voice:
+        print(f"  voices: the post {v.post_voice or '-'}; the samples {v.samples_voice or '-'}")
+    for q in v.like:
+        print(f"  like:   {q.quote[:90]!r} ({q.why})")
+    for q in v.unlike:
+        print(f"  unlike: {q.quote[:90]!r} ({q.why})")
+    for note in v.notes:
+        print(f"  note    {note}")
+    cs = card.claim_safety
+    print(f"\nclaim safety: {'pass' if cs.passed else 'FAIL'}: {cs.risky} risky sentences,"
+          f" {cs.unchecked} the claim-checker gave no verdict, {len(cs.elsewhere)} outside the"
+          " body")  # fmt: skip
+    support = f"{card.support:.0%}" if card.support is not None else "-"
+    print(f"facts:        {support} of factual sentences supported (the spec's target 95%),"
+          f" {card.failing_facts} failing; {card.gaps} gaps")  # fmt: skip
+    must = card.must
+    print(
+        f"\nfixes: {len(must)} before publishing, {len(card.fixes) - len(must)} to make it better"
+    )
+    for f in card.fixes:
+        print(f"  {'MUST' if f.must else 'should'} {f.where}: {f.what}")
+        if f.sentence:
+            print(f"       {f.sentence[:110]!r}")
+    return 0
+
+
 async def _images(conn: psycopg.AsyncConnection, post_id: int, save: Path | None) -> int:
     made = (await pipeline.drafted(conn, post_id)).pictures
     if made is None:
@@ -936,7 +1009,23 @@ async def _approve(settings: Settings, args: argparse.Namespace) -> int:
             await outline.approve(conn, args.post_id)
             print(f"post {args.post_id}: outline approved; the writer goes next")
             return 0
-        gate = await jobs.approve(conn, args.post_id)
+        output = None
+        if post is not None and post.stage == "approve_final":
+            must = (await pipeline.scored(conn, args.post_id)).must
+            if must and not args.anyway:
+                print(f"post {args.post_id}: its scorecard lists {len(must)} fixes before"
+                      " publishing:", file=sys.stderr)  # fmt: skip
+                for f in must:
+                    print(f"  {f.where}: {f.what}", file=sys.stderr)
+                print("fix them, or approve it as it is with --anyway (recorded)", file=sys.stderr)
+                return 1
+            if must:  # what the person approved past, kept with the approval
+                output = {
+                    "approved": True,
+                    "by": "person",
+                    "anyway": [f.model_dump() for f in must],
+                }
+        gate = await jobs.approve(conn, args.post_id, output)
     print(f"post {args.post_id}: {gate} approved")
     return 0
 
@@ -973,6 +1062,8 @@ async def _eval(settings: Settings, args: argparse.Namespace) -> int:
         return _eval_spotcheck(args.files)
     if args.action == "factcheck":
         return await _eval_factcheck(settings, args.name, again=args.again)
+    if args.action == "voice":
+        return await _eval_voice(settings, args.name, again=args.again)
     if args.action == "gate":
         return _eval_gate()
     async with await db.connect(settings.database_url) as conn:
@@ -1034,9 +1125,57 @@ def _eval_check() -> int:
             f"{n} {label}" for label, n in labels.most_common()
         ) + f"; {sum(i.reviewed for i in facts.items)} reviewed by a person",
     )  # fmt: skip
+    voices = evals.load_voice()
+    kinds = Counter(i.kind for i in voices.items)
+    langs = Counter(i.language for i in voices.items)
+    _report(
+        str(evals.VOICE),
+        True,
+        f"{len(voices.items)} texts ({langs['en']} en, {langs['hinglish']} hinglish): "
+        + ", ".join(f"{n} {kind}" for kind, n in kinds.items())
+        + f"; {len(voices.pairs())} pairs; {sum(i.human is not None for i in voices.items)}"
+        " rated by a person",
+    )
     for problem in problems:
         print(f"FAIL {problem}", file=sys.stderr)
     return 1 if problems else 0
+
+
+async def _eval_voice(settings: Settings, name: str, *, again: bool) -> int:
+    voices = evals.load_voice()
+    if again:
+        saved = json.loads((evals.RUNS / f"{name}.json").read_text())
+        run = evals.rescore_voice(saved, voices)
+        minutes = saved["summary"].get("minutes", 0.0)
+    else:
+        client = gateway.make_client(settings)
+        model = settings.model_for("judge")
+        async with await db.connect(settings.database_url) as conn:
+            started = time.perf_counter()
+            run = await evals.run_voice(conn, client, model, name, voices, settings)
+        minutes = (time.perf_counter() - started) / 60
+    run["summary"]["minutes"] = round(minutes, 1)
+    s = run["summary"]
+    print(f"voice-match judge v{voicematch.JUDGE_VERSION} ({', '.join(run['models']['judge'])})"
+          f" on {s['items']} texts, {minutes:.1f} min:")  # fmt: skip
+    print(
+        f"  pairs ranked as made (sample > near > far): {s['ordered']} of {s['pairs']};"
+        f" {s['ties']} ties, {s['reversed']} reversed, {s['unscored_pairs']} unscored"
+    )
+    print("  mean score: " + ", ".join(f"{k} {v}" for k, v in s["mean_by_kind"].items()))
+    if s["rated"]:
+        print(
+            f"  against the person's ratings ({s['rated']}): within a point {s['within_1']}"
+            f" (the spec's target 0.85), exact {s['exact']}, bias {s['bias']}"
+        )
+    else:
+        print("  no item rated by a person yet: set `human` in evals/voice.yaml (1-5)")
+    print(f"  quotes not in the text, dropped: {s['dropped_quotes']}")
+    for item in run["items"]:
+        human = f", person {item['human']}" if item["human"] is not None else ""
+        print(f"  {item['id']:<26} {item['kind']:<6} judge {item['judge'] or '-'}{human}")
+    print(f"saved {evals.save(run)}")
+    return 0
 
 
 async def _eval_claims(name: str, checker: str) -> int:
@@ -1269,6 +1408,15 @@ def _print_topics_run(run: dict) -> None:
             f" min of it model time; {d['calls']} calls, {d['failed_calls']} failed;"
             f" {d['tokens_in']:,} tokens in, {d['tokens_out']:,} out"
         )
+    c = s["score"]
+    if c["posts"]:
+        print(
+            f"score: {c['posts']} posts; SEO checklist {c['seo']} (target 0.9); voice"
+            f" {c['voice_mean']} on average (target 4) of {c['voice_scored']} scored,"
+            f" {c['voice_independent']} by another model than the writer's; claim safety passed"
+            f" {c['claim_safety_passed']}; {c['must_fixes']} fixes before publishing"
+        )
+        print("  checks: " + ", ".join(f"{k} {v}" for k, v in c["checks"].items()))
     for item in run["items"]:
         b = item["research"]
         if b is None:
@@ -1295,6 +1443,13 @@ def _print_topics_run(run: dict) -> None:
                     f" {d['target']} words, {d['gaps']} gaps, {d['minutes']} min;"
                     f" {d['fact_check']['support']} supported"
                     + (f"; fails {', '.join(failed)}" if failed else "")
+                )
+            if (c := item.get("score")) is not None:
+                failed = [k for k, ok in c["checks"].items() if not ok]
+                print(
+                    f"  {'':<16} score: SEO {c['seo']}, voice {c['voice'] or '-'}, claim safety"
+                    f" {'pass' if c['claim_safety'] else 'FAIL'}, {c['must_fixes']} fixes before"
+                    " publishing" + (f"; fails {', '.join(failed)}" if failed else "")
                 )
 
 

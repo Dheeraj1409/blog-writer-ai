@@ -12,7 +12,17 @@ import json
 
 import pytest
 
-from blogwriter import claimcheck, claims, factcheck, images, outline, research, voice, writer
+from blogwriter import (
+    claimcheck,
+    claims,
+    factcheck,
+    images,
+    outline,
+    research,
+    voice,
+    voicematch,
+    writer,
+)
 
 
 def digest(*parts: str) -> str:
@@ -56,6 +66,9 @@ def prompt(system: str, schema: dict) -> str:
          ("1", "0e7c8b502de76260")),
         ("pictures", images.WORDS_VERSION, prompt(images.WORDS_SYSTEM, images.WORDS_SCHEMA),
          ("1", "7fd7c00834922e07")),
+        # The rubric's levels are in its system prompt: a change to one changes it.
+        ("voice-match", voicematch.JUDGE_VERSION,
+         prompt(voicematch.JUDGE_SYSTEM, voicematch.JUDGE_SCHEMA), ("2", "3ba585689929b0ad")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],
