@@ -312,6 +312,17 @@ def claimchecker(body: dict) -> str:
     return json.dumps({"sentences": out})
 
 
+def pictures(body: dict) -> str:
+    """The pictures' words: alt text "Sattu: <what it shows>", caption the same with "Seen
+    here:" in front."""
+    user = body["messages"][1]["content"]
+    out = [
+        {"n": int(n), "alt": f"Sattu: {shows}", "caption": f"Seen here: {shows}"}
+        for n, shows in re.findall(r"^(\d+)\. .*? Shows: (.*)$", user, re.M)
+    ]
+    return json.dumps({"pictures": out})
+
+
 def _runs(text: str) -> set[tuple[str, ...]]:
     words = re.findall(r"\w+", text.lower())
     return {tuple(words[i : i + 4]) for i in range(len(words) - 3)}

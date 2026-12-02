@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The agents. Each has its own model setting, and its name is the `feature` its gateway calls
@@ -65,6 +65,27 @@ class Settings(BaseSettings):
     max_page_chars: int = 300_000  # of text kept per page (~75k tokens)
     min_page_words: int = 100  # fewer: a page built by JavaScript, a paywall, a list of links
 
+    # Images (images.py). placeholder: plain cards in warm colours, drawn here: no key, no cost,
+    # so the pipeline runs end to end before a provider is chosen; publishing refuses them.
+    # openai: an OpenAI-compatible images API (OpenAI's gpt-image models, or another provider's
+    # at IMAGE_URL). Images don't go through the gateway: it takes text only.
+    image_provider: Literal["placeholder", "openai"] = "placeholder"
+    image_url: str | None = None  # None: OpenAI's
+    image_api_key: SecretStr | None = None
+    image_model: str = "gpt-image-1-mini"
+    image_quality: str | None = "medium"  # sent as it is; None: the provider's default
+    image_size: str = "1536x1024"  # asked for; code crops and sizes each image for the blog
+    # What one image costs, from the provider's price page (OpenAI's model page, 2026-12-02:
+    # gpt-image-1-mini at 1536x1024 is $0.006 low, $0.015 medium; it's marked deprecated).
+    # Required for a paid provider: no price, no cap.
+    image_price_usd: float | None = None
+    image_options: int = 3  # per picture, for the person to pick from (the spec)
+    # Per post. The spec caps a post at ₹60 (about $0.70) for models and images together; this
+    # gives the images about half. Fewer options are made when it can't pay for all of them.
+    image_budget_usd: float = 0.35
+    image_calls_at_once: int = 2  # one call per picture, its options together
+    image_timeout_s: float = 120.0
+
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead
     max_attempts: int = 3  # per stage, crashes included; then the post fails
@@ -74,6 +95,21 @@ class Settings(BaseSettings):
 
     def model_for(self, role: Role) -> str:
         return getattr(self, f"{role}_model")
+
+    @model_validator(mode="after")
+    def _image_provider(self) -> "Settings":
+        if self.image_provider != "placeholder":
+            missing = [
+                name
+                for name, value in (
+                    ("IMAGE_API_KEY", self.image_api_key),
+                    ("IMAGE_PRICE_USD", self.image_price_usd),
+                )
+                if value is None
+            ]
+            if missing:
+                raise ValueError(f"IMAGE_PROVIDER={self.image_provider} needs {', '.join(missing)}")
+        return self
 
 
 @lru_cache

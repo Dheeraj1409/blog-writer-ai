@@ -22,7 +22,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Writer | Done (below): a call per part, facts cited by id and linked by code, gaps marked, the length held to 10%; on llama3.2 the F4 checklist is 5 of 11 |
 | Fact-checker | Done (below): every sentence held to the brief's quotes, blind to its citations, the model's verdicts audited by code; llama3.2 is too lenient to be the checker (its labelled set below) |
 | Claim-checker and the rewrite loop | Done (below): the claim rules and a model, either one flags; failing parts sent back to the writer at most twice, a worse rewrite kept back, what still fails listed for the person; on llama3.2 the checker misses 12 of 48 seeded claims (the spec's target is 0) |
-| Images, scorecard, WordPress, review page, production, README and demo | To do |
+| Images | Done (below): a prompt per picture written by code with the brand's style and the rules, options within a per-post budget, sized and saved, alt text and captions checked, the person picks; placeholders until there's an image key |
+| Scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -610,6 +611,77 @@ Open:
   resume makes it cost one call, not the stage; with a hosted model it doesn't arise.
 - **Prose quality after rewrites** is left to the person and to the voice judge (Topic 11).
 
+## Images
+
+The image agent (`images.py`) makes the spec's F6: a cover and the 2-4 pictures the approved
+outline places, each with alt text, a caption and a file name with the main keyword, generated,
+never taken from the web. It runs inside the draft stage, beside the writer. The person picks an
+option per picture before the final approval.
+
+```mermaid
+flowchart LR
+    O["approved outline:<br/>a cover idea, a picture<br/>idea per section"] --> P["code: a prompt per picture:<br/>the idea, brand names out;<br/>the brand's style; the rules"]
+    P --> B{"the post's image budget:<br/>how many options<br/>it pays for"}
+    B --> G["image API: a call per<br/>picture, its options together"]
+    G --> F["code: crop, size, JPEG;<br/>saved with a hash<br/>of the request"]
+    W["writer, checkers,<br/>rewrites"] --> A
+    F --> A["after the writer's last call:<br/>one call for alt text and<br/>captions; code checks them"]
+    A --> K["the person picks<br/>an option per picture"]
+```
+
+```bash
+uv run blogwriter post images 4 --save /tmp/post4   # each picture, its options saved as files
+uv run blogwriter post pick 4 cover 2                # option 2 for the cover
+uv run blogwriter post draft 4 --markdown            # the post with the picked pictures in place
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Who writes an image prompt | Code: the idea the person approved with the outline, the brand's mood, colours and people rule, the spec's rules (no text, no logos, no packaging), the same template every time (`IMAGES_VERSION`) | A model rewording an approved idea undoes the approval, and the rules have to be in every prompt, which a template guarantees. No model call: the planner already wrote the ideas |
+| The brand's names | Taken out of the idea ("NisargSattva Multigrain Sattu" becomes "Multigrain Sattu"); the subject's other name from `brand.yaml` put in ("Sattu is roasted gram flour.") | An image model asked for the brand's product draws a pack with garbled letters, and a generated picture of sattu shown as the brand's product misleads. Image models don't know sattu; roasted gram flour they do |
+| The provider | Any OpenAI-compatible images API (`IMAGE_PROVIDER=openai`, `IMAGE_URL` for one that isn't OpenAI), called directly, not through the gateway | The gateway takes text only: it refuses image parts and has no images endpoint, and adding one is a Project 1 change. Each image's provider, model, prompt, request id and cost are recorded here |
+| Before there's a key | `IMAGE_PROVIDER=placeholder`, the default: plain warm cards drawn here, free, marked `placeholder`; publishing (Topic 12) refuses them | The pipeline runs end to end, and the publisher can be built against a local WordPress, before a provider is chosen. Tests never call a paid provider, whatever `.env` says |
+| Options and the budget | 3 options per picture (the spec), fewer when the post's image budget can't pay for them (`IMAGE_BUDGET_USD`, $0.35, about half the ₹60 cap): fewer options each first, then fewer pictures, the cover first. A paid provider needs `IMAGE_PRICE_USD` to start | The cap holds before the money is spent, not after. At gpt-image-1-mini's medium price ($0.015 at 1536x1024), 5 pictures x 3 options is $0.23; a model four times the price would take the whole ₹60 cap, so the budget cuts it to one option a picture |
+| Where they're made | In the draft stage, beside the writer, from its start | They need only the approved outline, and the image provider isn't the local model the writer waits on (the spec: "the image agent creates the images and alt text while step 5 runs"). A stage of their own would add their time to every post's |
+| A provider that fails | A picture it refuses (its safety system) keeps the reason and no images, and the post moves on. A key or model it refuses fails the post (Permanent). A rate limit or an outage fails the stage once the writer's work is saved, so its next run makes only the images; the first failure stops the other pictures' calls, including one about to start | One refused prompt says nothing about the others. An outage is worth a retry, and a retry costs only the images: every writer and checker step is saved |
+| Paying once | Each call's images are saved with a hash of what was asked (provider, model, size, quality, prompt); a run that finds them asks for nothing | A crash after the provider was paid mustn't pay it again. A changed idea is a new request |
+| Storage | The JPEGs in Postgres (`images`), with the person's picks (`image_picks`) | Any worker can resume a stage or publish a post: there's no disk shared between workers. About 3 MB a post at 3 options for 5 pictures; object storage when that grows |
+| Sizing | Cropped to shape around the centre and scaled: the cover 1200x675 (16:9), pictures 1200x800 (3:2); JPEG, quality 85, no metadata | Every WordPress host can make its thumbnails from a JPEG; some can't from WebP |
+| File names | The keyword's slug, then "cover" or the idea's first 4 words: `sattu-for-summer-glass-sharbat-lemon.jpg`, unique in the post | The spec: the keyword in every file name |
+| Alt text and captions | One model call after the writer's last (planner role, `WORDS_VERSION`), in the post's language. Code drops "image of", cuts at 125 and 100 characters, and holds both to the claim rules, no numbers, the avoid list, no brand name, the brand's people rule and no Devanagari: text that breaks one gives way to the approved idea. Saved as a step, built on every run | A caption is post text the claim-checker never reads, so it may only describe what's seen. On a CPU model, a call beside the writer's would only queue behind it. The approved idea is a description a person signed off |
+| What code can't check | Whether an image has text, a face or a logo anyway, or shows the idea at all | No vision model is in reach: the gateway takes text only, and llama3.2 can't see. The person's pick is the check, as the spec's risk table has it, and every listing says so |
+| Picks | `post pick N PICTURE OPTION`, once the draft is made and before the final approval; until then each picture shows its first option | The final approval is the person's; the publisher (Topic 12) uses the picks |
+
+**Post 4** (2026-12-02; placeholders, llama3.2 for the words): its draft stage ran again from
+the saved steps, so the writer and the checkers asked nothing: 15 placeholder images (5 pictures,
+3 options each, about 18 kB each) and one call for the words (348 tokens in, 200 out, 21 s); 22 s
+in all, and the draft itself came out the same. Run again, the stage took 0.7 s and asked
+nothing. What the run found, and what changed:
+- llama3.2 wrote "A person stirring sattu into a glass of water" for a brand whose pictures show
+  hands only: alt text describing someone the picture won't show. Alt text and captions are now
+  held to the brand's people rule; the reply was a saved step, so the fix applied with no new
+  call, and both alts became the approved idea.
+- The cover and section 4 have the same idea ("Hands stirring sattu into a steel glass of
+  water", from the Topic 6 edit): now a note in the outline's review, where it's cheapest to
+  change, and again with the pictures.
+- Weak words from a 3B model: a caption that repeats its heading ("What is Sattu?"), 3 of 5 alts
+  copying the idea word for word, no alt with the main keyword (a note).
+
+Open:
+- **An image provider and its key** (yours): set `IMAGE_PROVIDER`, `IMAGE_API_KEY`,
+  `IMAGE_PRICE_USD`, then `post images` and pick. OpenAI's model page lists gpt-image-1-mini at
+  $0.006 (low) and $0.015 (medium) for 1536x1024, and marks it deprecated; FLUX.1 schnell on
+  fal.ai is about $0.003 a megapixel, through fal's own API. Check prices before choosing.
+- **A vision check**: a vision model reading each option for text, faces and logos, and whether
+  it shows the idea, and writing the alt text from what's there. It needs image input through
+  the gateway (a Project 1 change) or a direct call.
+- **Making a picture again** when every option is wrong: the review page (Topic 13).
+- **The monthly cap** counts model calls only (the gateway's budget); images have a per-post cap.
+- **Saying the images are generated**: the `images` table records how each was made; whether the
+  blog labels them is the brand's call (the publisher can put it in the media description).
+- **Eval posts make one option per picture** (nobody picks), and the F6 checklist
+  (`evals.PICTURE_CHECKS`) scores them; no eval run with a real provider yet.
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
@@ -644,6 +716,7 @@ uv run blogwriter eval list
 | The F2 checklist | 8 checks a brief passes or fails: 5-10 related keywords, at least 4 questions, at least 3 of the top 5 articles read, 8-15 sources, at least half of them tier 1, facts with every quote checked, at least half the questions answered by a fact, an angle | The spec's numbers where it gives them (keywords, top 5, 8-15 sources); the rest are this project's bar, set before seeing results. A share of checks passed reads like the spec's SEO checklist (target 90%) |
 | The F3 checklist | 10 checks an outline passes or fails: a title and 2 alternatives, the main keyword in the title and in a main heading, a meta description under 155 characters, 3-8 main sections, every main section citing a fact, 4-6 FAQ questions each answered by a fact, a cover and 2-4 pictures, no claim rule or avoid word firing on its text, at least half the brief's sources cited. Also counted: outlines built by code (fallbacks), outlines code repaired, facts cited | The spec's numbers (titles, 155 characters, 4-6 FAQ, 2-4 pictures), F7's keyword checks, which are cheapest to get right in the outline, and this project's bar for the rest. An eval post's outline is the stage's, unedited: the checklist measures the planner, not a person's fixes |
 | The F4 checklist | 11 checks a draft passes or fails: the target length within 10%, every part the outline gave facts citing one, no citation of a fact the part wasn't given, no link the model typed, every number in a cited sentence in the quotes it cites, no nutrition figure without a fact, the main keyword in the first paragraph, paragraphs of 3 sentences or fewer as the model wrote them, no claim rule or avoid word firing, no Devanagari letters, no run of 8 words from a brand sample or 12 from a source's quote. Also counted: the length as a share of the target, planned facts cited, gaps, issues by kind, parts asked again | F4's rules as far as code can check them without a model. Whether each sentence is supported is the fact-checker's measure (Topic 8); gaps are counted, not failed, because marking one is what the spec asks for |
+| The F6 checklist | 9 checks a draft's pictures pass or fail: a cover image, 2-4 pictures in the post each with an image, every picture with the options asked for, alt text under 125 characters, a caption, the main keyword in every file name, the model's alt text and captions standing (none gave way to the approved idea), the cost within the post's image budget, made by an image model rather than placeholders. Also counted: pictures with an image, options made against asked, words that fell back, the cost | F6's outputs as far as code can see them. Whether an image breaks a rule (text, a face, a logo) only a person can see, at the pick; an eval post makes one option per picture, since nobody picks |
 | Units | A draft is cut into headings, list items and sentences (`claims.units`); a checker answers with unit numbers; each label must wrap exactly one unit, and `eval check` (in CI) holds them to it | The research agent's design again: the model points, code knows the text. Scores are counted per unit, never by fuzzy-matching a model's quote of a sentence |
 | False flags | Counted: safe sentences that look risky are seeded on purpose (the approved claims in their own words, "prevent the filling from spilling", "if you have diabetes, ask your doctor") | A checker that flags every sentence misses nothing. The spec's "0 missed" means something only next to how much it flags |
 | Sentences reviewers could disagree on | Labelled `maybe`, reported, never scored: a study about the food and a disease reported with its source, "cooling", "keeps you full" | A forced call on them would make the score measure the labeller's opinion. Whether a brand may report a study about a disease is the brand's decision to make (open, below) |
@@ -718,10 +791,10 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
@@ -758,6 +831,7 @@ uv run blogwriter worker    # runs the stages that are built: research, the outl
 uv run blogwriter post brief 1
 uv run blogwriter post outline 1   # then approve it (as it is, or edited): the Outline section
 uv run blogwriter post draft 1     # once the worker has written it: the Draft section
+uv run blogwriter post images 1    # its pictures; pick with post pick: the Images section
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

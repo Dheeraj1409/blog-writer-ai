@@ -15,7 +15,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from test_outline import REPLY
 
-from blogwriter import cli, evals, gateway, jobs, outline, pipeline, worker, writer
+from blogwriter import cli, evals, gateway, images, jobs, outline, pipeline, worker, writer
 from blogwriter.config import Settings
 
 pytestmark = pytest.mark.anyio
@@ -352,6 +352,8 @@ def model(body: dict) -> str:
     messages = body["messages"]
     if body.get("gateway", {}).get("feature") == "checker":
         return fakes.checker(body)
+    if messages[0]["content"] == images.WORDS_SYSTEM:
+        return fakes.pictures(body)
     assert messages[0]["content"] == writer.WRITE_SYSTEM
     user = messages[1]["content"]
     target = int(re.search(r"About (\d+) words", user).group(1))  # type: ignore[union-attr]
@@ -443,7 +445,8 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
     out = capsys.readouterr().out
     assert 'f3 [site1.test, tier 1] "Sattu gives 20.6 g of protein per 100 g."' in out
     assert await cli._draft(conn, post_id, as_markdown=True, with_sources=False) == 0
-    assert capsys.readouterr().out == d.markdown
+    assert checked.pictures is not None  # the post as published: its pictures in their places
+    assert capsys.readouterr().out == images.place(d.markdown, checked.pictures)
 
 
 async def test_a_rerun_asks_the_model_nothing_again(conn: psycopg.AsyncConnection) -> None:

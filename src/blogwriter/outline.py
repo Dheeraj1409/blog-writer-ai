@@ -593,12 +593,12 @@ def _text(value: Any, chars: int) -> str:
 # The review: errors refuse an approval; notes are for the person
 
 
-_PEOPLE = re.compile(
+PEOPLE = re.compile(
     r"\b(?:person|people|woman|women|man|men|girl|boy|child|children|kids?|family|mother|"
     r"grandmother|father|farmer|cook|chef)\b",
     re.I,
 )
-_FACES = re.compile(r"\b(?:faces?|smil\w*|portrait|selfie)\b", re.I)
+FACES = re.compile(r"\b(?:faces?|smil\w*|portrait|selfie)\b", re.I)
 _TEXT_IN_PICTURE = re.compile(
     r"\b(?:text|words?|letters?|label\w*|logos?|brand\w*|packet|packag\w*|signs?|written|"
     r"infographic|chart|caption)\b",
@@ -791,10 +791,14 @@ def _picture_notes(made: Outline, profile: brand.Profile) -> Iterable[str]:
         (f"picture after {i}", s.picture) for i, s in enumerate(made.sections, 1) if s.picture
     ]
     people = profile.images.people
+    seen: dict[str, str] = {}
     for where, idea in ideas:
+        if (same := " ".join(idea.lower().split())) in seen:
+            yield f"{where}: shows the same as the {seen[same]}"
+        seen.setdefault(same, where)
         if m := _TEXT_IN_PICTURE.search(idea):
             yield f"{where}: '{m.group(0)}': no text, labels, logos or packaging in a picture"
-        if people != "people" and (m := _FACES.search(idea) or _PEOPLE.search(idea)):
+        if people != "people" and (m := FACES.search(idea) or PEOPLE.search(idea)):
             shows = "no people" if people == "none" else "hands only, no faces"
             yield f"{where}: '{m.group(0)}': the brand's pictures show {shows}"
 

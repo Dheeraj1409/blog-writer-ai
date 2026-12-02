@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from blogwriter import claimcheck, claims, factcheck, outline, research, voice, writer
+from blogwriter import claimcheck, claims, factcheck, images, outline, research, voice, writer
 
 
 def digest(*parts: str) -> str:
@@ -50,6 +50,12 @@ def prompt(system: str, schema: dict) -> str:
          prompt(claimcheck.CLAIMCHECK_SYSTEM, claimcheck.CLAIMCHECK_SCHEMA),
          ("1", "d3af72ba04fc5e3e")),
         ("rewrite", writer.REWRITE_VERSION, digest(writer.REWRITE), ("1", "3a2d8bc68befa728")),
+        # The image prompt is code's template: its fixed lines are pinned.
+        ("images", images.IMAGES_VERSION,
+         digest(images.RULES, json.dumps(images.PEOPLE, sort_keys=True)),
+         ("1", "0e7c8b502de76260")),
+        ("pictures", images.WORDS_VERSION, prompt(images.WORDS_SYSTEM, images.WORDS_SCHEMA),
+         ("1", "7fd7c00834922e07")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],

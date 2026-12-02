@@ -16,6 +16,13 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def _placeholder_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test calls a paid image provider, whatever .env says: the environment wins over .env,
+    and a test of a provider passes it to Settings, which wins over both."""
+    monkeypatch.setenv("IMAGE_PROVIDER", "placeholder")
+
+
 @pytest.fixture
 async def url() -> AsyncIterator[str]:
     """A throwaway database on the project's Postgres (docker compose up -d), dropped after the

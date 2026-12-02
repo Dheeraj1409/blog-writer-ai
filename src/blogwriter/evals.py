@@ -49,6 +49,7 @@ from blogwriter import (
     claims,
     factcheck,
     gateway,
+    images,
     jobs,
     outline,
     pipeline,
@@ -76,6 +77,7 @@ VERSIONS: dict[str, str] = {
     "factcheck": factcheck.FACTCHECK_VERSION,
     "claimcheck": claimcheck.CLAIMCHECK_VERSION,
     "rewrite": writer.REWRITE_VERSION,
+    "pictures": images.WORDS_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -852,8 +854,54 @@ async def _draft(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
     scores = score_draft(checked.draft) | {
         "fact_check": score_fact_check(checked.fact_check),
         "claim_check": score_claim_check(checked),
+        "pictures": score_pictures(checked.pictures) if checked.pictures else None,
     }
     return scores | await _stage_calls(conn, post_id, "draft", started, finished)
+
+
+# The pictures (F6), as code can check them: the spec's cover and 2-4 pictures, each with alt
+# text, a caption and the keyword in its file name, within the budget. Whether an image breaks a
+# rule (text, a face, a logo) only a person can see.
+PICTURE_CHECKS = {
+    "cover": "a cover image",
+    "pictures": "2-4 pictures in the post, each with an image",
+    "options": "every picture has the options asked for",
+    "alt": "every picture has alt text under 125 characters",
+    "captions": "every picture has a caption",
+    "file_names": "every file name starts with the main keyword",
+    "words": "the model's alt text and captions stood: none gave way to the approved idea",
+    "budget": "the images cost no more than the post's image budget",
+    "provider": "made by an image model, not placeholders",
+}
+
+
+def score_pictures(made: images.Pictures) -> dict:
+    keyword = outline.slugify(made.main_keyword)
+    inline = [p for p in made.inline if p.options]
+    checks = {
+        "cover": made.cover is not None and bool(made.cover.options),
+        "pictures": outline.MIN_PICTURES <= len(inline) <= outline.MAX_PICTURES
+        and len(inline) == len(made.inline),
+        "options": all(p.asked and len(p.options) == p.asked for p in made.pictures),
+        "alt": all(0 < len(p.alt) <= images.MAX_ALT for p in made.pictures),
+        "captions": all(p.caption for p in made.pictures),
+        "file_names": all(p.file_name.startswith(f"{keyword}-") for p in made.pictures),
+        "words": made.words_by == "model"
+        and not any("approved idea" in r for p in made.pictures for r in p.repairs),
+        "budget": made.budget_usd is None or made.cost_usd <= made.budget_usd + 1e-9,
+        "provider": not made.placeholder,
+    }
+    return {
+        "pictures": len(made.pictures),
+        "with_image": sum(bool(p.options) for p in made.pictures),
+        "options": sum(len(p.options) for p in made.pictures),
+        "asked": sum(p.asked for p in made.pictures),
+        "words_fell_back": sum("approved idea" in r for p in made.pictures for r in p.repairs),
+        "cost_usd": made.cost_usd,
+        "placeholder": made.placeholder,
+        "checks": checks,
+        "passed": sum(checks.values()),
+    }
 
 
 def score_fact_check(made: factcheck.Report) -> dict:
@@ -956,6 +1004,21 @@ def _summary(items: list[dict]) -> dict:
     return out
 
 
+def _pictures_summary(ps: list[dict]) -> dict:
+    if not ps:
+        return {"drafts": 0}
+    return {
+        "drafts": len(ps),
+        "checklist": round(statistics.fmean(p["passed"] / len(PICTURE_CHECKS) for p in ps), 3),
+        "checks": {c: _share(sum(p["checks"][c] for p in ps), len(ps)) for c in PICTURE_CHECKS},
+        "with_image": _share(sum(p["with_image"] for p in ps), sum(p["pictures"] for p in ps)),
+        "options": _share(sum(p["options"] for p in ps), sum(p["asked"] for p in ps)),
+        "words_fell_back": sum(p["words_fell_back"] for p in ps),
+        "cost_usd_median": statistics.median(p["cost_usd"] for p in ps),
+        "placeholder": sum(p["placeholder"] for p in ps),
+    }
+
+
 def _draft_summary(ds: list[dict]) -> dict:
     if not ds:
         return {"drafts": 0}
@@ -988,6 +1051,8 @@ def _draft_summary(ds: list[dict]) -> dict:
             "problems_left": sum(d["claim_check"]["problems_left"] for d in ds),
             "passed": sum(d["claim_check"]["passed"] for d in ds),
         },
+        # The F6 checklist, over the drafts with pictures.
+        "pictures": _pictures_summary([d["pictures"] for d in ds if d.get("pictures")]),
         # The F4 checklist: the share of its checks a draft passes, on average.
         "checklist": round(statistics.fmean(d["passed"] / len(DRAFT_CHECKS) for d in ds), 3),
         "checks": {c: _share(sum(d["checks"][c] for d in ds), len(ds)) for c in DRAFT_CHECKS},

@@ -15,6 +15,7 @@ async def test_migrations_apply_once(url: str) -> None:
         "0003_web.sql",
         "0004_headings.sql",
         "0005_evals.sql",
+        "0006_images.sql",
     ]
     assert await db.migrate(url) == []
 

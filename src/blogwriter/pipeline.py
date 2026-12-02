@@ -20,15 +20,34 @@ they ask for (the spec's F5):
    checker's silence, so the person reads it.
 7. Code's own fix last: a sentence the fact-checker found in lines it doesn't cite cites them.
 
-The output is the draft and what the checkers found in it, together, so every later stage (the
-scorecard, the review page, the publisher) reads the same verdicts on the same text."""
+The images (F6, images.py) are made beside all of that, from the start: they need only the
+approved outline, and the image provider isn't the model the writer waits on (the spec: "the image
+agent creates the images and alt text while step 5 runs"). Their alt text and captions are one
+model call after the writer's last, since on a local CPU model a call beside the writer's would
+only queue behind it. An image provider that fails for a while (a rate limit, an outage) fails
+the stage once the writer's work is saved, so the stage's next run makes only the images.
 
+The output is the draft, what the checkers found in it and the pictures, together, so every later
+stage (the scorecard, the review page, the publisher) reads the same verdicts on the same text."""
+
+import asyncio
+import contextlib
 from collections import Counter, defaultdict
 
 import psycopg
 from pydantic import BaseModel, ConfigDict
 
-from blogwriter import brand, claimcheck, claims, factcheck, jobs, outline, research, writer
+from blogwriter import (
+    brand,
+    claimcheck,
+    claims,
+    factcheck,
+    images,
+    jobs,
+    outline,
+    research,
+    writer,
+)
 from blogwriter import brief as briefs
 
 MAX_ROUNDS = 2  # the spec: after 2 failed rounds, the draft goes to the person
@@ -71,6 +90,7 @@ class Checked(_Model):
     fact_check: factcheck.Report
     claim_check: claimcheck.Report
     rounds: list[Round]
+    pictures: images.Pictures | None = None  # None: drafted before images were built (Topic 10)
 
     @property
     def problems(self) -> list[Problem]:
@@ -85,6 +105,27 @@ async def draft(ctx: jobs.StageContext) -> dict:
     research_brief = briefs.Brief.model_validate(await ctx.output("research"))
     made = await outline.approved(ctx.conn, ctx.post.post_id)
     profile = await ctx.profile()
+    making = asyncio.create_task(images.make(ctx, made, research_brief, profile))
+    try:
+        text, fc, cc, rounds = await _write_and_check(ctx, made, research_brief, profile)
+    except BaseException:
+        making.cancel()
+        with contextlib.suppress(BaseException):
+            await making
+        raise
+    await ctx.say("writing the pictures' alt text and captions")
+    pictures = await images.describe(ctx, await making, made, research_brief, profile)
+    return Checked(
+        draft=text, fact_check=fc, claim_check=cc, rounds=rounds, pictures=pictures
+    ).model_dump(mode="json")
+
+
+async def _write_and_check(
+    ctx: jobs.StageContext,
+    made: outline.Outline,
+    research_brief: briefs.Brief,
+    profile: brand.Profile,
+) -> tuple[writer.Draft, factcheck.Report, claimcheck.Report, list[Round]]:
     text = await writer.write(ctx)
     fc, cc = await _check(ctx, text, research_brief, profile)
     rounds = [_round(0, fc, cc)]
@@ -111,7 +152,7 @@ async def draft(ctx: jobs.StageContext) -> dict:
     left = sum(p.fixable for p in problems(text, fc, cc))
     if left:
         await ctx.say(f"{left} sentences still fail the checkers: for the person")
-    return Checked(draft=text, fact_check=fc, claim_check=cc, rounds=rounds).model_dump(mode="json")
+    return text, fc, cc, rounds
 
 
 async def _check(

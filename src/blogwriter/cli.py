@@ -20,6 +20,9 @@ blogwriter post draft   a post's draft: words, citations, gaps, issues, its chec
 blogwriter post factcheck  each factual sentence's verdict and the lines behind it (--all: the
                         sentences that aren't facts too, --yaml: a file to spot-check by hand)
 blogwriter post claims  each risky sentence: the rules it breaks, why, a safer wording
+blogwriter post images  a draft's pictures: each one's options, file name, alt text, caption
+                        (--save DIR: every option as a file, to look at before picking)
+blogwriter post pick    pick an option for a picture, before the final approval
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
@@ -63,6 +66,7 @@ from blogwriter import (
     factcheck,
     gate,
     gateway,
+    images,
     jobs,
     outline,
     pipeline,
@@ -152,6 +156,15 @@ def main() -> None:
     )
     flagged = actions.add_parser("claims", help="a draft's claim check: each risky sentence")
     flagged.add_argument("post_id", type=int)
+    pictured = actions.add_parser("images", help="a draft's pictures and their options")
+    pictured.add_argument("post_id", type=int)
+    pictured.add_argument(
+        "--save", type=Path, metavar="DIR", help="write every option to DIR, to look at"
+    )
+    picking = actions.add_parser("pick", help="pick a picture's option before the final approval")
+    picking.add_argument("post_id", type=int)
+    picking.add_argument("picture", help="cover, or the section it follows: section-3")
+    picking.add_argument("option", type=int)
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
     approval.add_argument("post_id", type=int)
@@ -246,6 +259,17 @@ async def _check(settings: Settings, args: argparse.Namespace) -> int:
     for role in ROLES:
         requested = settings.model_for(role)
         print(f"     {role:<9} {requested} -> {answered[requested] or 'failed'}")
+    if settings.image_provider == "placeholder":
+        print(
+            "warn images: placeholders, drawn here (set IMAGE_PROVIDER, IMAGE_API_KEY and"
+            " IMAGE_PRICE_USD for an image model); publishing refuses them"
+        )
+    else:
+        print(
+            f"     images    {settings.image_provider} {settings.image_model} at"
+            f" ${settings.image_price_usd} an image, {settings.image_options} options a picture,"
+            f" ${settings.image_budget_usd:.2f} a post (not called: images cost money)"
+        )
     writer = answered[settings.writer_model]
     graders = [r for r in ("checker", "judge") if answered[settings.model_for(r)] == writer]
     if writer and graders:
@@ -447,6 +471,10 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _factcheck(conn, args.post_id, every=args.all, as_yaml=args.yaml)
         elif args.action == "claims":
             return await _claims(conn, args.post_id)
+        elif args.action == "images":
+            return await _images(conn, args.post_id, args.save)
+        elif args.action == "pick":
+            return await _pick(conn, args.post_id, args.picture, args.option)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -593,7 +621,10 @@ async def _draft(
     checked = await pipeline.drafted(conn, post_id)
     made = checked.draft
     if as_markdown:
-        print(made.markdown, end="")
+        shown = made.markdown
+        if checked.pictures is not None:
+            shown = images.place(shown, await images.picked(conn, post_id, checked.pictures))
+        print(shown, end="")
         return 0
     research = briefs.Brief.model_validate(await outline.output(conn, post_id, "research"))
     if with_sources:
@@ -633,6 +664,7 @@ def _print_draft(post_id: int, checked: pipeline.Checked) -> None:
     print(f"claim check: {_claim_line(cc)}")
     for note in cc.notes:
         print(f"note  {note}")
+    print(f"pictures: {_pictures_line(checked.pictures)}")
     print()
     for r in checked.rounds:
         did = ""
@@ -660,7 +692,18 @@ def _print_draft(post_id: int, checked: pipeline.Checked) -> None:
         f"\nthe post: blogwriter post draft {post_id} --markdown; each cited sentence with its"
         f" quotes: blogwriter post draft {post_id} --sources; each sentence's verdict:"
         f" blogwriter post factcheck {post_id}; each risky sentence: blogwriter post claims"
-        f" {post_id}"
+        f" {post_id}; the pictures, to pick from: blogwriter post images {post_id}"
+    )
+
+
+def _pictures_line(made: images.Pictures | None) -> str:
+    if made is None:
+        return "none (drafted before images were built)"
+    with_image = sum(p.image is not None for p in made.pictures)
+    options = sum(len(p.options) for p in made.pictures)
+    return (
+        f"{with_image} of {len(made.pictures)} have an image ({options} options) by"
+        f" {made.model}{' (placeholders)' if made.placeholder else ''}, ${made.cost_usd:.3f}"
     )
 
 
@@ -687,6 +730,61 @@ def _claim_line(cc: claimcheck.Report) -> str:
         f" {', '.join(cc.models) or '-'}" + ("" if cc.independent else " (not independent of the"
                                              " writer)")
     )  # fmt: skip
+
+
+async def _images(conn: psycopg.AsyncConnection, post_id: int, save: Path | None) -> int:
+    made = (await pipeline.drafted(conn, post_id)).pictures
+    if made is None:
+        print(f"post {post_id} has no pictures: drafted before images were built")
+        return 1
+    made = await images.picked(conn, post_id, made)
+    budget = f" of ${made.budget_usd:.2f}" if made.budget_usd is not None else ""
+    print(
+        f"pictures of post {post_id}: by {made.provider} {made.model}, ${made.cost_usd:.3f}"
+        f"{budget}; alt text and captions by {made.words_by}"
+    )
+    for p in made.pictures:
+        w, h = p.size
+        print(f"\n{p.key:<10} {p.file_name} ({w}x{h})")
+        if p.heading:
+            print(f"{'':<10} after:   {p.heading}")
+        print(f"{'':<10} shows:   {p.idea}")
+        print(f"{'':<10} alt:     {p.alt}")
+        print(f"{'':<10} caption: {p.caption}")
+        shown = " ".join(f"{o.n}{'*' if o.n == p.chosen else ''}" for o in p.options) or "none"
+        by = f" (* picked by {p.picked_by})" if p.chosen else ""
+        print(f"{'':<10} options: {shown}{by}")
+        if p.error:
+            print(f"{'':<10} error:   {p.error}")
+        for repair in p.repairs:
+            print(f"{'':<10} fixed:   {repair}")
+        if save is not None:
+            await asyncio.to_thread(save.mkdir, parents=True, exist_ok=True)
+            stem = p.file_name.removesuffix(".jpg")
+            for o in p.options:
+                data = await images.image(conn, o.image_id)
+                await asyncio.to_thread((save / f"{stem}-option-{o.n}.jpg").write_bytes, data)
+    print()
+    for note in made.notes:
+        print(f"note  {note}")
+    if save is not None:
+        print(f"\nsaved every option in {save}")
+    print(f"\npick one: blogwriter post pick {post_id} PICTURE OPTION")
+    return 0
+
+
+async def _pick(conn: psycopg.AsyncConnection, post_id: int, key: str, n: int) -> int:
+    made = (await pipeline.drafted(conn, post_id)).pictures
+    if made is None:
+        print(f"post {post_id} has no pictures: drafted before images were built")
+        return 1
+    try:
+        picture = await images.pick(conn, post_id, made, key, n)
+    except ValueError as e:
+        print(f"error: {e}")
+        return 1
+    print(f"{picture.key}: option {n}, {picture.file_name}")
+    return 0
 
 
 async def _claims(conn: psycopg.AsyncConnection, post_id: int) -> int:
