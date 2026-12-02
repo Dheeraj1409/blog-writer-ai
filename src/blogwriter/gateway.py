@@ -2,16 +2,24 @@
 Each call names its agent (the gateway `feature`) and its brand (`user_id`), so the gateway's
 budgets, traces and dashboards show cost and latency per agent and per brand. Each call is also
 recorded here, in model_calls, with the post, stage, step and prompt version it was for: the
-gateway doesn't know those."""
+gateway doesn't know those.
 
+Every call streams, and the reply is put together here. The gateway gives a provider 60 s
+between bytes, and HAProxy in front of it 130 s; a reply that isn't streamed sends no byte
+until it's done, and a 500-token answer from llama3.2 on this laptop's CPU takes longer than
+that (the first outlines failed with a 504 three times over). Streamed, the limits apply
+between tokens."""
+
+import json
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import httpx2 as httpx
 import openai
 import psycopg
-from openai import AsyncOpenAI
-from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
+from openai import AsyncOpenAI, AsyncStream
+from openai.types.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionMessageParam
 
 from blogwriter.config import Role, Settings
 
@@ -57,23 +65,29 @@ async def chat(
     cache: Cache = "auto",
     **params: Any,
 ) -> ChatCompletion:
-    """One chat call through the gateway, recorded in model_calls whether it worked or not
-    (CONN None: not recorded). Temperature 0 unless given: reproducible, and the gateway caches
-    only reproducible requests."""
+    """One chat call through the gateway, streamed and put together, recorded in model_calls
+    whether it worked or not (CONN None: not recorded). Temperature 0 unless given:
+    reproducible, and the gateway caches only reproducible requests."""
     params.setdefault("temperature", 0.0)
     gateway = {"user_id": call.user_id, "feature": call.role, "cache": cache}
     start = time.perf_counter()
+    request_id = None
     try:
         raw = await client.chat.completions.with_raw_response.create(
-            model=model, messages=messages, extra_body={"gateway": gateway}, **params
+            model=model,
+            messages=messages,
+            extra_body={"gateway": gateway},
+            stream=True,
+            stream_options={"include_usage": True},
+            **params,
         )
-    except openai.OpenAIError as e:
+        request_id = raw.headers.get("x-request-id")
+        completion = await _collect(raw.parse())
+    except (openai.OpenAIError, httpx.HTTPError) as e:  # an HTTP error: the stream broke off
         if conn is not None:
-            ms = _ms(start)
-            request_id = getattr(e, "request_id", None)
-            await _record(conn, call, model, ms, request_id=request_id, error=str(e))
+            request_id = getattr(e, "request_id", None) or request_id
+            await _record(conn, call, model, _ms(start), request_id=request_id, error=str(e))
         raise
-    completion = raw.parse()
     if conn is not None:
         usage = completion.usage
         await _record(
@@ -82,12 +96,44 @@ async def chat(
             model,
             _ms(start),
             answered_by=completion.model,
-            request_id=raw.headers.get("x-request-id"),
+            request_id=request_id,
             cache=raw.headers.get("x-gateway-cache"),
             input_tokens=usage.prompt_tokens if usage else None,
             output_tokens=usage.completion_tokens if usage else None,
         )
     return completion
+
+
+async def _collect(chunks: AsyncStream[ChatCompletionChunk]) -> ChatCompletion:
+    """A streamed reply as the completion it adds up to. An error the gateway sends mid-stream
+    is raised by the SDK as an APIError."""
+    parts: list[str] = []
+    first: ChatCompletionChunk | None = None
+    finish, usage = None, None
+    async for chunk in chunks:
+        first = first or chunk
+        usage = chunk.usage or usage
+        for choice in chunk.choices:
+            parts.append(choice.delta.content or "")
+            finish = choice.finish_reason or finish
+    if first is None:
+        raise openai.APIError("the stream ended before any reply", request=None, body=None)  # type: ignore[arg-type]
+    return ChatCompletion.model_validate(
+        {
+            "id": first.id,
+            "object": "chat.completion",
+            "created": first.created,
+            "model": first.model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "".join(parts)},
+                    "finish_reason": finish or "stop",
+                }
+            ],
+            "usage": usage.model_dump() if usage else None,
+        }
+    )
 
 
 def _ms(start: float) -> int:
@@ -129,3 +175,17 @@ async def _record(
             error,
         ),
     )
+
+
+def json_schema(name: str, schema: dict) -> dict:
+    """A response_format that holds the reply to SCHEMA (Ollama and OpenAI enforce it)."""
+    return {"type": "json_schema", "json_schema": {"name": name, "schema": schema, "strict": True}}
+
+
+def json_reply(reply: ChatCompletion) -> dict | None:
+    """The reply's JSON object, or None if it isn't one."""
+    try:
+        data = json.loads(reply.choices[0].message.content or "")
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None

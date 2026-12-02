@@ -287,10 +287,13 @@ async def release(conn: psycopg.AsyncConnection, post: Post) -> None:
     )
 
 
-async def approve(conn: psycopg.AsyncConnection, post_id: int, output: Any = None) -> Stage:
+async def approve(
+    conn: psycopg.AsyncConnection, post_id: int, output: Any = None, *, gate: Stage | None = None
+) -> Stage:
     """Moves a post waiting at an approval on to the next stage, and returns the approval.
-    OUTPUT is what the person approved (an edited outline, later); None records a plain yes.
-    An eval post's final approval is refused: eval posts are never published."""
+    OUTPUT is what the person approved (outline.approve records an edited outline); None
+    records a plain yes. GATE: refuse unless the post waits at that approval. An eval post's
+    final approval is refused: eval posts are never published."""
     async with conn.transaction():
         cur = await conn.execute(
             "SELECT stage, eval_run FROM posts WHERE post_id = %s AND state = 'waiting' FOR UPDATE",
@@ -299,7 +302,10 @@ async def approve(conn: psycopg.AsyncConnection, post_id: int, output: Any = Non
         row = await cur.fetchone()
         if row is None:
             raise ValueError(f"post {post_id} isn't waiting for an approval")
-        gate: Stage = row[0]
+        if gate is not None and row[0] != gate:
+            raise ValueError(f"post {post_id} waits at {row[0]}, not {gate}")
+        gate = row[0]
+        assert gate is not None
         if gate == "approve_final" and row[1] is not None:
             raise ValueError(f"post {post_id} is an eval run's: it isn't published")
         after = STAGES[STAGES.index(gate) + 1]  # an approval is never the last stage

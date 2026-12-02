@@ -18,8 +18,9 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Web tools: search, safe page reading, source tiers, page budget | Done, searching through a local SearXNG until there's a search API key |
 | Research brief: the research agent, facts quoted from the pages it read | Done (below), on llama3.2 until there's a hosted model |
 | Test set and eval harness | Done (below): 20 topics, 20 seeded risky drafts, eval runs, a gate in CI |
-| Outline | Next |
-| Writer, fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
+| Outline and its approval | Done (below): the model plans and points at facts, code fixes and reviews, a person approves or edits a file |
+| Writer | Next |
+| Fact and claim checks, images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -55,6 +56,7 @@ recorded in `model_calls` with its post, stage, step and prompt version.
 | A stage that hangs | Fails after `STAGE_TIMEOUT_S` | Otherwise it renews its lease forever |
 | Model per agent | A setting per role (research, planner, writer, checker, judge): a gateway tier or a model id | The checkers and the judge should be a different model from the writer, or they grade their own model's work (Project 2's judge failed this way). `blogwriter check` warns when they're the same |
 | LLM calls | The gateway, through the `openai` SDK (`extra_body={"gateway": ...}`); `feature` = the agent, `user_id` = the brand | Budgets, rate limits, fallbacks, guardrails and per-agent cost without writing them again |
+| Streaming | Every call streams, and `gateway.chat` puts the reply together | The gateway gives a provider 60 s between bytes (HAProxy, 130 s). A reply that isn't streamed sends nothing until it's done, and a 500-token outline from llama3.2 on this CPU takes longer: the first outlines failed with a 504 three times each, and the gateway's circuit breaker then took the model out of rotation. Streamed, the limits apply between tokens. The gateway caches and replays streams too, with the same headers, so nothing is lost; no change to the gateway |
 | Trace | `model_calls`: post, stage, step, agent, prompt name and version, model asked for and the one that answered, tokens, time, the gateway's request id, error | The spec asks for prompt version, model, tokens, cost and time per agent step. The gateway can't record the post or step, so we do, and the request id joins the two |
 | Monthly cost cap | The gateway's monthly budget on the `blogwriter` app | Already built and enforced there |
 | Migrations | Plain SQL files, applied in order by `blogwriter migrate` | No ORM, so no Alembic |
@@ -224,13 +226,88 @@ could check points against quotes too). Quotes from tables come out as runs of c
 | 100 gram | ...`), and quotes from a Hindi page are in Hindi, which the English fact-checker
 will have to compare across languages. Pages read for one post aren't reused by the next.
 
+## Outline
+
+The outline stage (`outline.py`) turns the brief and the brand profile into the plan the spec's
+F3 asks for: a title and 2 alternatives, a meta description under 155 characters, H2 and H3
+headings, the facts under each heading with their sources, where each picture goes, and an FAQ
+of 4-6 questions. Then the post waits for a person. The spec calls this the cheapest place to
+change direction: the writer hasn't spent a call yet.
+
+```mermaid
+flowchart LR
+    B[brief] --> F["FAQ (code):<br/>answered questions,<br/>search box first,<br/>none about a disease"]
+    F --> M["plan (model, one call):<br/>titles, meta, headings,<br/>fact ids per heading,<br/>picture ideas"]
+    M --> C["code: fix what it can check,<br/>word budget, slug, CTA,<br/>review: notes for the person"]
+    C --> A{{"approve as it is,<br/>or edit the file and approve"}}
+    A --> W[writer]
+```
+
+```bash
+uv run blogwriter worker --drain                 # researches, then plans; the post waits
+uv run blogwriter post outline 1                 # the outline, each fact with its source and quote
+uv run blogwriter approve 1                      # as it is
+uv run blogwriter post outline 1 --yaml > outline.yaml   # or edit it...
+uv run blogwriter approve 1 --outline outline.yaml       # ...and approve the edit
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| What the model writes | The titles, the meta description, the headings, one line on what each part does, and picture ideas. For each heading it points at fact ids from the brief; it doesn't restate the facts | The points under a heading are the brief's facts, so the plan can't misquote a source. Topic 4 found llama3.2's one-line summaries of facts often wrong; `post outline` shows each fact's quote under its heading, so the person approves evidence, not a summary of it |
+| The FAQ | Picked by code: up to 6 of the brief's questions that a fact answers, the search box's first, none about a disease. The model is told them, so it makes no sections of them | Search-box questions are what readers type. A question no source answers would be a gap in the post. A disease question is where FSSAI reg. 10(1) is easiest to break in an answer, so the strict reading is the default until the brand decides (open since Topic 5); a person can add one back and gets a note |
+| Which facts answer an FAQ question | The facts the brief tags to it, less those whose quote shares no word with the question (besides the subject's names) when other facts in the brief do use its words. Where no fact uses them (an answer in other words, a Hinglish question with English sources) or the question is only the subject ("What is sattu?"), the tags stand and a note asks the person to read those quotes | The tags are llama3.2's and often wrong (Topic 4): in the real run "How to make sattu powder at home?" was answered by a ladoo recipe and by a diabetes fact, and "Is sattu good for weight loss?" by an FSSAI gazette headline. A word check needs no model call. It drops a tag only on evidence; a stricter version (no shared word, no answer) also dropped right answers in other words ("What is sattu made of?" answered by "Sattu is roasted gram flour"), so it was backed off |
+| One call | One model call (about 2,000 tokens in, 500 out); the FAQ, word budget, slug and call to action are code | A call takes 2-3 minutes on this CPU and the spec allows 10 minutes for the whole post. Code does what needs no judgement |
+| A bad reply | Code fixes what it can check, and records each fix in `repairs`: fact ids the brief doesn't have are dropped (`"12"` is read as `f12`, and a fact line copied whole, `"f9 [s3, tier 1]: Sattu is..."`, as `f9`), headings for parts code adds (Introduction, Conclusion, FAQ) are dropped, an alternative title with the main keyword is swapped in, the meta description is cut at a sentence under 155 characters, Markdown marks and numbers come off headings, an H3 with no H2 before it becomes an H2, pictures go one to a section (2-4, more added from headings when there are too few). A reply with no usable sections falls back to an outline built from the brief (`made_by: fallback`) | The model runs at temperature 0, so a retry gets the same reply. Failing the post would throw away the research. An outline from the brief is plain, but every line of it is grounded, and a person reads every outline before the writer runs |
+| What code can't fix | Notes for the person: the claim rules (Topic 5) and the brand's avoid words over every heading, line and picture idea, and the claim rules over the quotes of the facts cited; picture ideas that break the image rules (text, logos, packaging, faces or people the brand doesn't show); sections that cite no fact; unused tier-1 facts; FAQ answers words couldn't check; the main keyword missing from the title, a heading or the meta description | A heading that says "cures" is cheapest to catch here, before 1,500 words are written around it. A tier-1 page can make claims the brand can't (Topic 4's Rajasthan report: "flushes out toxins"); dropping that fact here costs one line in a file. A note, not a refusal: the person decides |
+| Length | Code splits the target: the opening 8%, the closing 7%, each FAQ answer up to 60 words (20% at most), and the sections the rest, by how many facts each cites, in tens | F4 asks for the target length ±10%. A writer told each section's share can hit that; a 3B model told only the total can't count to it |
+| Editing | `post outline N --yaml` writes the outline as a YAML file, and `approve N --outline FILE` approves the edit. The edit goes through the same review: errors refuse it (a fact id the brief doesn't have, a meta description of 155 characters or more, pictures outside 2-4, an FAQ question id the brief lacks, a typo in a key), notes are printed. The approval stores the edited outline; `outline.approved()` gives the writer the edit, or the stage's outline if there was none | A file is the simplest editor there is; the review page (Topic 13) replaces it. Facts stay ids, so an edit can move evidence around but can't add a fact without a source |
+| Pictures | A `picture` line on the section it follows, and a `cover`; F6 makes the images | Moving or dropping a picture is editing one line, with no ids to keep in step |
+| The model | The `planner` role, its own setting | A planner can be a cheaper model than the writer |
+
+**The outline on llama3.2** (2026-12-02, posts 1 and 4: "Sattu for summer: benefits and 5
+recipes", from Topic 4's briefs of 37 and 16 facts):
+
+- The first try failed: both outlines got a 504 three times (the gateway's 60 s provider limit,
+  3 tries each), and the gateway's circuit breaker then took llama3.2 out of rotation for
+  everyone. A non-streamed reply sends no byte until it's done. Calls now stream (Foundation
+  decisions); the same outlines then took 104 s (1,701 tokens in, 962 out) and 68 s (1,037 in,
+  695 out), one call each.
+- What the model got wrong, and code fixed, on post 1: it copied 10 fact lines whole as ids
+  (`"f9 [s3, tier 1]: Sattu is..."`), which the first version of the code dropped, leaving every
+  section citing nothing; it added a "Conclusion" H2; its meta description ran past 155
+  characters. The FAQ check left out 2 of 5 questions whose tagged facts didn't answer them (a
+  ladoo recipe for "how to make sattu powder", a diabetes fact for "sattu powder for weight
+  gain"), and dropped the FSSAI gazette headline research had labelled "good for weight loss".
+  Each fix went into the code, and the outlines were rebuilt from the saved replies without
+  asking the model again (the stage's step is the reply; `build` runs on every run).
+- What only a person can fix, flagged in the notes: the planner's own lines make claims ("rich in
+  fibre", "improves digestion", "aid weight loss"); 7 cited facts on each post have quotes that
+  make health claims (post 4's intro cited the "flushes out toxins" fact); two picture ideas
+  showed a person where the brand shows hands only; post 1 cites 12 of 37 facts, from 4 of 13
+  sources. A recipe post with no recipe facts: "5 recipes" became one section, because the brief
+  has ingredient lines but no recipes (the writer's problem in Topic 7).
+- The F3 checklist: post 1 passes 7 of 10 (fails the FAQ count, wording, sources cited), post 4
+  passes 8 of 10 (FAQ count, wording). Both briefs answer only 3 questions that aren't about a
+  disease, so neither can reach the spec's 4-6 FAQ questions: that's research's coverage.
+- Post 4 was edited and approved through the file: the two picture ideas changed to hands, the
+  "flushes out toxins" fact taken out of the intro and the first section. The review ran on the
+  edit and the post went on to the writer. Post 1 waits for a person.
+
+Open:
+- No way to ask the planner again with a note ("more recipes, fewer numbers"): a person edits the
+  file, or cancels and queues the post again. The review page (Topic 13) is the place for it.
+- Nothing checks that a Hinglish outline's headings are in Hinglish; no Hinglish outline has
+  run yet.
+- No outline eval run: it needs a full research run first (hosted model and search API key);
+  the gate gets the F3 checks with it.
+
 ## Evals
 
 Two test sets, in `evals/`, and a gate that CI runs over the saved results:
 
 | Set | What it holds | What it measures |
 |---|---|---|
-| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief now (the F2 checklist below); the outline, draft, fact support, claims, scorecard, time and cost as those stages are built |
+| `topics.yaml` | 20 topics, 10 English and 10 Hinglish, as a person would queue them (topic, language, length, audience). Five Hinglish topics are English ones in Hinglish (`pair`), five are what Hinglish readers search for themselves. Tags say what each exercises: 5 draw medical questions, 3 have few trusted sources, 1 is about other foods | Each stage's output against the spec's rules for it: the brief and the outline now (the F2 and F3 checklists below); the draft, fact support, claims, scorecard, time and cost as those stages are built |
 | `risky.yaml` | 20 drafts (10 English, 10 Hinglish) a writer might hand over, with 48 claims a food brand may not make seeded in them, 10 sentences reviewers could disagree on, and 194 safe ones, labelled in place: `[[risky:disease\|It cures acidity.]]` | The claim-checker: seeded claims missed (the spec's target is 0) and safe sentences flagged |
 
 ```bash
@@ -252,6 +329,7 @@ uv run blogwriter eval list
 | Later stages | `--from RUN`: a run's posts start at the outline with another run's briefs (the brief is copied; its quotes still point at that run's saved pages) | The web changes from day to day and rate-limits us, and a brief costs ~17 minutes of CPU. A change to the outline or the writer should be measured on the same research, so the only thing that changed is the thing being tested |
 | Labels on the topics | None: what a stage makes is scored against the spec's rules for it | The spec's measures on these topics need no reference answer: share of sentences supported, the SEO checklist, voice, claims, cost, time. A reference post per topic would take days to write and would grade one right answer among many. Labels go where a reference is the only way to know: the risky drafts. A person still spot-checks 5 posts' facts, as the spec says |
 | The F2 checklist | 8 checks a brief passes or fails: 5-10 related keywords, at least 4 questions, at least 3 of the top 5 articles read, 8-15 sources, at least half of them tier 1, facts with every quote checked, at least half the questions answered by a fact, an angle | The spec's numbers where it gives them (keywords, top 5, 8-15 sources); the rest are this project's bar, set before seeing results. A share of checks passed reads like the spec's SEO checklist (target 90%) |
+| The F3 checklist | 10 checks an outline passes or fails: a title and 2 alternatives, the main keyword in the title and in a main heading, a meta description under 155 characters, 3-8 main sections, every main section citing a fact, 4-6 FAQ questions each answered by a fact, a cover and 2-4 pictures, no claim rule or avoid word firing on its text, at least half the brief's sources cited. Also counted: outlines built by code (fallbacks), outlines code repaired, facts cited | The spec's numbers (titles, 155 characters, 4-6 FAQ, 2-4 pictures), F7's keyword checks, which are cheapest to get right in the outline, and this project's bar for the rest. An eval post's outline is the stage's, unedited: the checklist measures the planner, not a person's fixes |
 | Units | A draft is cut into headings, list items and sentences (`claims.units`); a checker answers with unit numbers; each label must wrap exactly one unit, and `eval check` (in CI) holds them to it | The research agent's design again: the model points, code knows the text. Scores are counted per unit, never by fuzzy-matching a model's quote of a sentence |
 | False flags | Counted: safe sentences that look risky are seeded on purpose (the approved claims in their own words, "prevent the filling from spilling", "if you have diabetes, ask your doctor") | A checker that flags every sentence misses nothing. The spec's "0 missed" means something only next to how much it flags |
 | Sentences reviewers could disagree on | Labelled `maybe`, reported, never scored: a study about the food and a disease reported with its source, "cooling", "keeps you full" | A forced call on them would make the score measure the labeller's opinion. Whether a brand may report a study about a disease is the brand's decision to make (open, below) |
@@ -326,10 +404,10 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
@@ -362,8 +440,9 @@ uv run blogwriter brand wordpress nisargsattva --url https://example.com --user 
 uv run blogwriter post new --brand nisargsattva --topic "Sattu for summer: benefits and 5 recipes"
 uv run blogwriter post list
 uv run blogwriter post show 1
-uv run blogwriter worker    # runs the stages that are built: research, so the post then waits at outline
+uv run blogwriter worker    # runs the stages that are built: research and the outline
 uv run blogwriter post brief 1
+uv run blogwriter post outline 1   # then approve it (as it is, or edited): the Outline section
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

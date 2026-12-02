@@ -7,6 +7,7 @@ import httpx2 as httpx  # the HTTP library the openai SDK runs on
 from openai import AsyncOpenAI
 
 from blogwriter import brand, voice
+from blogwriter import brief as briefs
 
 WORDS = " ".join(["Stir the sattu into a little water first, then top up the glass."] * 12)
 
@@ -69,10 +70,12 @@ def fake_gateway(
     model: str = "llama3.2:latest",
     content: str = "ok",
     reply: Callable[[dict], str] | None = None,
+    break_stream: bool = False,
 ) -> AsyncOpenAI:
     """An openai client whose gateway replies CONTENT, or what REPLY makes of the request body
     (or STATUS with an error envelope), with the gateway's headers, and keeps each request
-    body in REQUESTS."""
+    body in REQUESTS. A streamed request gets the reply as server-sent events, a few
+    characters a chunk, usage in the last; BREAK_STREAM: an error event halfway instead."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -81,6 +84,11 @@ def fake_gateway(
         if status != 200:
             error = {"message": "upstream down", "type": "api_error", "param": None, "code": None}
             return httpx.Response(status, json={"error": error}, headers=headers)
+        if body.get("stream"):
+            text = content if reply is None else reply(body)
+            events = _events(text, model, break_stream)
+            headers["content-type"] = "text/event-stream"
+            return httpx.Response(200, content=events.encode(), headers=headers)
         completion = {
             "id": "chatcmpl-1",
             "object": "chat.completion",
@@ -106,6 +114,33 @@ def fake_gateway(
         max_retries=0,
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
+
+
+def _events(text: str, model: str, broken: bool) -> str:
+    """TEXT as a gateway streams it: chunks of 7 characters, then usage, then [DONE]."""
+
+    def chunk(delta: dict, finish: str | None = None, usage: dict | None = None) -> str:
+        choices = [] if usage else [{"index": 0, "delta": delta, "finish_reason": finish}]
+        data = {
+            "id": "chatcmpl-1",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": model,
+            "choices": choices,
+            "usage": usage,
+        }
+        return f"data: {json.dumps(data)}\n\n"
+
+    pieces = [text[i : i + 7] for i in range(0, len(text), 7)] or [""]
+    out = [chunk({"role": "assistant", "content": ""})]
+    for i, piece in enumerate(pieces):
+        if broken and i == len(pieces) // 2:
+            error = {"message": "upstream down mid-stream", "type": "api_error"}
+            return "".join(out) + f"data: {json.dumps({'error': error})}\n\n"
+        out.append(chunk({"content": piece}))
+    out.append(chunk({}, "stop"))
+    out.append(chunk({}, usage={"prompt_tokens": 12, "completion_tokens": 1, "total_tokens": 13}))
+    return "".join(out) + "data: [DONE]\n\n"
 
 
 PARAGRAPHS = [
@@ -167,3 +202,69 @@ def searxng(urls: list[str]) -> dict:
         for i, u in enumerate(urls, 1)
     ]
     return {"query": "q", "results": results, "unresponsive_engines": []}
+
+
+# A brief, for the stages after research: three sources (two tier 1), eight facts, seven
+# questions: answered and not, from the search box and the model's, one about a disease.
+POINTS = [
+    "sattu is roasted gram flour",  # f1
+    "sattu had a low glycemic index in a small study",  # f2
+    "sattu gives 20.6 g of protein per 100 g",  # f3
+    "sattu sharbat is sattu, water, lemon and salt",  # f4
+    "families in Bihar drink it in summer",  # f5
+    "roasting lowers its moisture",  # f6
+    "it keeps for months in a dry jar",  # f7
+    "it is kneaded into litti and parathas",  # f8
+]
+FACT_SOURCES = ["s1", "s2", "s1", "s3", "s3", "s1", "s2", "s3"]
+
+
+def brief(**changes: object) -> briefs.Brief:
+    tiers = {"s1": 1, "s2": 1, "s3": 3}
+    sources = [
+        briefs.Source(
+            id=s, page_id=n, url=f"https://site{n}.test/sattu", title=f"Page {n}", site=None,
+            source="government" if tier == 1 else "other", tier=tier, published=None,
+            format="html", sha256="0" * 64,
+            facts=[f"f{i}" for i, src in enumerate(FACT_SOURCES, 1) if src == s],
+        )
+        for n, (s, tier) in enumerate(tiers.items(), 1)
+    ]  # fmt: skip
+    facts = [
+        briefs.Fact(
+            id=f"f{i}", source=src, page_id=int(src[1:]), start=0, end=len(point),
+            quote=point.capitalize() + ".", link=f"https://site{src[1:]}.test/sattu",
+            point=point,
+        )
+        for i, (point, src) in enumerate(zip(POINTS, FACT_SOURCES, strict=True), 1)
+    ]  # fmt: skip
+    q = briefs.Question
+    questions = [
+        q(id="q1", text="What is sattu made of?", origin="autocomplete", facts=["f1"]),
+        q(id="q2", text="Is sattu good for diabetics?", origin="autocomplete", risky=True,
+          facts=["f2"]),
+        q(id="q3", text="How much protein does sattu have?", origin="model", facts=["f3"]),
+        q(id="q4", text="Can we eat sattu at night?", origin="autocomplete"),  # unanswered
+        q(id="q5", text="How to make sattu drink?", origin="autocomplete",
+          facts=["f4", "f5", "f6", "f7"]),
+        q(id="q6", text="What dishes use sattu?", origin="model", facts=["f8"]),
+        q(id="q7", text="Why is sattu roasted?", origin="model", facts=["f6"]),
+    ]  # fmt: skip
+    data = {
+        "topic": "Sattu for summer: benefits and 5 recipes",
+        "language": "en",
+        "audience": "home cooks",
+        "target_words": 1500,
+        "main_keyword": "sattu for summer",
+        "subject": ["sattu", "roasted gram flour"],
+        "keywords": [briefs.Keyword(text=f"sattu {i}", origin="autocomplete") for i in range(5)],
+        "questions": questions,
+        "competitors": [],
+        "gaps": briefs.Gaps(other=["how to store sattu"]),
+        "sources": sources,
+        "facts": facts,
+        "angle": "A cook's guide to sattu in the hot months, built on ICMR-NIN's numbers.",
+        "notes": [],
+        "usage": briefs.Usage(searches=5, pages_read=6, pages_failed=0, pages_skipped=0),
+    }
+    return briefs.Brief.model_validate(data | changes)

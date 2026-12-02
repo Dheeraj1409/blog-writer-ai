@@ -13,10 +13,12 @@ blogwriter post new     queue a post: a topic, a language, a length
 blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
-blogwriter approve      approve the outline, or the final post, that a post waits at
+blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
+blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
-blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable)
+blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
+                        --stages: only these)
 blogwriter eval check   check the test sets: the topics, and the labels in the risky drafts
 blogwriter eval topics  queue the topics as an eval run's posts (the worker runs them)
 blogwriter eval score   score an eval run's posts and save the run in evals/runs/
@@ -48,6 +50,7 @@ from blogwriter import (
     gate,
     gateway,
     jobs,
+    outline,
     pipeline,
     search,
     web,
@@ -110,9 +113,18 @@ def main() -> None:
     shown = actions.add_parser("brief", help="a post's research brief, its quotes checked")
     shown.add_argument("post_id", type=int)
     shown.add_argument("--json", action="store_true", help="the brief as JSON")
+    planned = actions.add_parser("outline", help="a post's outline, its facts' quotes shown")
+    planned.add_argument("post_id", type=int)
+    planned.add_argument(
+        "--yaml", action="store_true", help="as a YAML file to edit and approve with --outline"
+    )
 
+    approval = commands.add_parser("approve", help="approve the outline, or final post")
+    approval.add_argument("post_id", type=int)
+    approval.add_argument(
+        "--outline", type=Path, metavar="FILE", help="the outline as edited (`post outline --yaml`)"
+    )
     for name, text in [
-        ("approve", "approve the outline, or final post, a post waits at"),
         ("retry", "queue a failed post again, at the stage it failed"),
         ("cancel", "stop a post"),
     ]:
@@ -121,6 +133,9 @@ def main() -> None:
     work = commands.add_parser("worker", help="run the stages that are built")
     work.add_argument("--concurrency", type=int, default=1, help="posts at once (default 1)")
     work.add_argument("--drain", action="store_true", help="stop once nothing is runnable")
+    work.add_argument(
+        "--stages", nargs="+", choices=list(pipeline.RUNNERS), help="only these (default: all)"
+    )
 
     ev = commands.add_parser("eval", help="the test sets, eval runs and the gate")
     actions = ev.add_subparsers(dest="action", required=True)
@@ -373,6 +388,8 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
                 )
         elif args.action == "brief":
             return await _brief(conn, args.post_id, as_json=args.json)
+        elif args.action == "outline":
+            return await _outline(conn, args.post_id, as_yaml=args.yaml)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -451,6 +468,68 @@ def _print_brief(post_id: int, b: briefs.Brief) -> None:
         print(f"note  {note}")
 
 
+async def _outline(conn: psycopg.AsyncConnection, post_id: int, *, as_yaml: bool) -> int:
+    made, state = await outline.current(conn, post_id)
+    research = briefs.Brief.model_validate(await outline.output(conn, post_id, "research"))
+    if as_yaml:
+        print(outline.to_yaml(made, post_id, research), end="")
+    else:
+        _print_outline(post_id, made, state, research)
+    return 0
+
+
+def _print_outline(post_id: int, o: outline.Outline, state: str, b: briefs.Brief) -> None:
+    facts = {f.id: f for f in b.facts}
+    tiers = {s.id: s.tier for s in b.sources}
+
+    def cite(ids: list[str], indent: str) -> None:
+        for fact_id in ids:
+            f = facts.get(fact_id)
+            if f is None:
+                print(f"{indent}{fact_id}  (not in the brief)")
+                continue
+            print(f"{indent}{f.id:<4} [{f.source}, tier {tiers.get(f.source, '-')}] {f.point}")
+            print(f'{indent}     "{f.quote[:150]}{"..." if len(f.quote) > 150 else ""}"')
+
+    made_by = {"model": "", "fallback": ", built by code (the model's reply was unusable)"}
+    print(f"outline for post {post_id}: {b.topic} ({b.language}, {b.target_words} words)")
+    print(f"state:        {state}{made_by.get(o.made_by, '')}")
+    print(f"main keyword: {b.main_keyword}")
+    print(f"title:        {o.title} ({len(o.title)} characters)")
+    for alt in o.alternatives:
+        print(f"         or   {alt}")
+    print(f"meta:         {o.meta_description} ({len(o.meta_description)} characters)")
+    print(f"slug:         {o.slug}")
+    print(f"cover:        {o.cover}")
+    print(f"\nintro ({o.intro.words} words): {o.intro.about or '-'}")
+    cite(o.intro.facts, "    ")
+    for s in o.sections:
+        marks = "##" if s.level == 2 else "###"
+        print(f"\n{marks} {s.heading} ({s.words} words)")
+        if s.about:
+            print(f"    {s.about}")
+        cite(s.facts, "    ")
+        if s.picture:
+            print(f"    [picture: {s.picture}]")
+    faq_words = sum(f.words for f in o.faq)
+    print(f"\nFAQ ({len(o.faq)} questions, {faq_words} words)")
+    for item in o.faq:
+        print(f"  {item.question or 'own':<4} {item.text}")
+        cite(item.facts, "       ")
+    print(f"\nclosing ({o.closing.words} words): {o.closing.about or '-'}")
+    print(f"call to action: {o.cta.text} -> {o.cta.url}")
+    for repair in o.repairs:
+        print(f"fixed {repair}")
+    for note in o.notes:
+        print(f"note  {note}")
+    if state == "waiting for approval":
+        print(
+            f"\napprove it: blogwriter approve {post_id}; or edit it: blogwriter post outline"
+            f" {post_id} --yaml > outline.yaml, then blogwriter approve {post_id} --outline"
+            " outline.yaml"
+        )
+
+
 async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
     post = await jobs.get(conn, post_id)
     if post is None:
@@ -499,6 +578,19 @@ def _took(started: datetime, finished: datetime) -> str:
 
 async def _approve(settings: Settings, args: argparse.Namespace) -> int:
     async with await db.connect(settings.database_url) as conn:
+        if args.outline is not None:
+            edited = outline.from_yaml(args.outline.read_text(encoding="utf-8"))
+            made, changed = await outline.approve(conn, args.post_id, edited)
+            how = "as edited" if changed else "unchanged from the model's"
+            print(f"post {args.post_id}: outline approved, {how}; the writer goes next")
+            for note in made.notes if changed else []:
+                print(f"note  {note}")
+            return 0
+        post = await jobs.get(conn, args.post_id)
+        if post is not None and post.stage == "approve_outline":
+            await outline.approve(conn, args.post_id)
+            print(f"post {args.post_id}: outline approved; the writer goes next")
+            return 0
         gate = await jobs.approve(conn, args.post_id)
     print(f"post {args.post_id}: {gate} approved")
     return 0
@@ -519,9 +611,9 @@ async def _cancel(settings: Settings, args: argparse.Namespace) -> int:
 
 
 async def _worker(settings: Settings, args: argparse.Namespace) -> int:
-    stages = ", ".join(pipeline.RUNNERS)
-    print(f"running {stages}; Ctrl-C hands running posts back")
-    await worker.run(settings, pipeline.RUNNERS, concurrency=args.concurrency, drain=args.drain)
+    runners = {s: pipeline.RUNNERS[s] for s in args.stages or pipeline.RUNNERS}
+    print(f"running {', '.join(runners)}; Ctrl-C hands running posts back")
+    await worker.run(settings, runners, concurrency=args.concurrency, drain=args.drain)
     return 0
 
 
@@ -647,6 +739,19 @@ def _print_topics_run(run: dict) -> None:
                 f"  {lang}: {by['briefs']} briefs, checklist {by['checklist']},"
                 f" {by['sources']} sources, {by['facts']} facts"
             )
+    o = s["outline"]
+    if o["outlines"]:
+        print(
+            f"outline: {o['outlines']} outlines; F3 checklist {o['checklist']};"
+            f" {o['facts_cited_share']} of facts cited; {o['fallbacks']} built by code,"
+            f" {o['with_repairs']} repaired, {o['errors']} errors"
+        )
+        print("  checks: " + ", ".join(f"{c} {v}" for c, v in o["checks"].items()))
+        print(
+            f"  time: {o['minutes_median']} min an outline (median), {o['model_minutes_median']}"
+            f" min of it model time; {o['calls']} calls, {o['failed_calls']} failed;"
+            f" {o['tokens_in']:,} tokens in, {o['tokens_out']:,} out"
+        )
     for item in run["items"]:
         b = item["research"]
         if b is None:
@@ -660,6 +765,12 @@ def _print_topics_run(run: dict) -> None:
                 f" {b['sources']} sources, {b['facts']} facts, {b['minutes']} min"
                 + (f"; fails {', '.join(failed)}" if failed else "")
             )
+            if (o := item.get("outline")) is not None:
+                failed = [c for c, ok in o["checks"].items() if not ok]
+                print(
+                    f"  {'':<16} outline {o['passed']}/{len(o['checks'])}, {o['minutes']} min"
+                    + (f"; fails {', '.join(failed)}" if failed else "")
+                )
 
 
 def _eval_gate() -> int:

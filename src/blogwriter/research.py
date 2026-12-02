@@ -26,7 +26,6 @@ anywhere. A model misled by a page can only pick the wrong sentences, and those 
 page's own words, which the fact-checker reads."""
 
 import asyncio
-import json
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -35,10 +34,9 @@ from itertools import zip_longest
 from typing import Any
 
 import httpx2 as httpx
-from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from blogwriter import brand, jobs, passages, search, web
+from blogwriter import brand, gateway, jobs, passages, search, web
 from blogwriter.brief import (
     Brief,
     Competitor,
@@ -164,9 +162,9 @@ async def _plan(ctx: jobs.StageContext, profile: brand.Profile, audience: str) -
         prompt="research-plan",
         version=PLAN_VERSION,
         max_tokens=600,
-        response_format=_schema("plan", PLAN_SCHEMA),
+        response_format=gateway.json_schema("plan", PLAN_SCHEMA),
     )
-    return clean_plan(_json(reply), post.topic).model_dump()
+    return clean_plan(gateway.json_reply(reply), post.topic).model_dump()
 
 
 def clean_plan(data: dict | None, topic: str) -> Plan:
@@ -411,9 +409,9 @@ async def _facts(ctx: jobs.StageContext, read: Read, about: Context) -> dict:
         prompt="research-facts",
         version=FACTS_VERSION,
         max_tokens=400,
-        response_format=_schema("facts", FACTS_SCHEMA),
+        response_format=gateway.json_schema("facts", FACTS_SCHEMA),
     )
-    data = _json(reply)
+    data = gateway.json_reply(reply)
     if data is None:
         return {"facts": [], "error": "the model's reply wasn't JSON"}
     kept, dropped = picks(data, shown, len(about.questions))
@@ -538,9 +536,9 @@ async def _coverage(
         prompt="research-coverage",
         version=COVERAGE_VERSION,
         max_tokens=700,
-        response_format=_schema("coverage", COVERAGE_SCHEMA),
+        response_format=gateway.json_schema("coverage", COVERAGE_SCHEMA),
     )
-    data = _json(reply) or {}
+    data = gateway.json_reply(reply) or {}
     covers: list[list[str]] = [[] for _ in top]
     for item in data.get("articles") or []:
         if isinstance(item, dict) and isinstance(n := item.get("article"), int):
@@ -602,9 +600,9 @@ async def _angle(
         prompt="research-angle",
         version=ANGLE_VERSION,
         max_tokens=250,
-        response_format=_schema("angle", ANGLE_SCHEMA),
+        response_format=gateway.json_schema("angle", ANGLE_SCHEMA),
     )
-    angle = (_json(reply) or {}).get("angle")
+    angle = (gateway.json_reply(reply) or {}).get("angle")
     return {"angle": " ".join(angle.split())[:700] if isinstance(angle, str) else ""}
 
 
@@ -847,18 +845,6 @@ async def _usage(ctx: jobs.StageContext) -> Usage:
 
 
 # Helpers
-
-
-def _schema(name: str, schema: dict) -> dict:
-    return {"type": "json_schema", "json_schema": {"name": name, "schema": schema, "strict": True}}
-
-
-def _json(reply: ChatCompletion) -> dict | None:
-    try:
-        data = json.loads(reply.choices[0].message.content or "")
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def _lines(value: Any, n: int, chars: int) -> list[str]:

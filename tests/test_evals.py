@@ -2,6 +2,7 @@
 topics queued as posts, an eval post through the job (its outline approved, never published,
 no gateway cache), a run started from another run's briefs, and the brief's scores."""
 
+import json
 from pathlib import Path
 
 import fakes
@@ -11,7 +12,7 @@ import yaml
 from psycopg.types.json import Jsonb
 
 from blogwriter import brief as briefs
-from blogwriter import evals, jobs, passages, web
+from blogwriter import evals, jobs, outline, passages, web
 from blogwriter.claims import Flag
 from blogwriter.config import Settings
 
@@ -332,3 +333,46 @@ async def test_a_run_from_another_runs_briefs_starts_at_the_outline(
     assert research["from_base"] and research["calls"] == 1  # the base post's calls
     with pytest.raises(ValueError, match="starts from base, not other"):
         await evals.queue(conn, "outline-v2", topics, _settings(), base="other", path=path)
+
+
+async def test_a_run_is_scored_on_its_outlines(
+    conn: psycopg.AsyncConnection, tmp_path: Path
+) -> None:
+    topics, path = _topics(tmp_path, 1)
+    (q,) = await evals.queue(conn, "r1", topics, _settings(), path=path)
+    made = await _brief(conn, q.post_id)  # type: ignore[arg-type]
+    post = await _claim(conn, "outline")
+    reply = {
+        "title": "What is sattu",
+        "alternatives": ["Sattu, explained"],
+        "meta_description": "Sattu: what it is and how to drink it.",
+        "intro": {"about": "Open with a glass.", "facts": ["f1"]},
+        "sections": [{"heading": "Sattu cures acidity", "level": 2, "about": "", "facts": []}],
+        "pictures": [],
+        "cover": "a glass of sattu",
+        "closing": "",
+    }
+    client = fakes.fake_gateway([], content=json.dumps(reply))
+    planned = await outline.run(jobs.StageContext(conn, post, client, _settings()))
+    await jobs.finish(conn, post, planned)
+
+    run = await evals.score_topics(conn, "r1", topics)
+    o = run["items"][0]["outline"]
+    assert o["checks"] == {
+        "titles": False,  # one alternative
+        "keyword_title": True,
+        "keyword_heading": True,  # the brief's keyword is "sattu"
+        "meta": True,
+        "sections": False,  # one
+        "cited": False,
+        "faq": False,  # the brief answers one question
+        "pictures": False,  # one section, so one picture
+        "wording": False,  # "cures"
+        "sources": True,  # f1 is s1's: 1 of 2
+    }
+    assert o["repairs"] == ["added 1 picture ideas from headings: describe what they show"]
+    assert o["errors"] == [] and o["calls"] == 1 and o["facts"] == len(made.facts)
+    assert run["versions"]["outline"] == [outline.OUTLINE_VERSION]
+    s = run["summary"]["outline"]
+    assert s["outlines"] == 1 and s["checklist"] == round(4 / 10, 3)
+    assert s["by_language"]["hinglish"] == {"outlines": 0}

@@ -1,6 +1,8 @@
 """Model calls against a fake gateway: what goes over the wire, and the trace each call leaves
 in model_calls (a real Postgres), failed calls included."""
 
+import json
+
 import openai
 import psycopg
 import pytest
@@ -38,6 +40,8 @@ async def test_a_call_names_its_agent_and_brand_and_is_traced(
 
     [body] = requests
     assert body["model"] == "pro"
+    # Streamed, so the gateway's 60 s provider limit is between tokens, not on the whole reply.
+    assert (body["stream"], body["stream_options"]) == (True, {"include_usage": True})
     assert body["gateway"] == {"user_id": "acme", "feature": "writer", "cache": "auto"}
     assert body["temperature"] == 0.0
     cur = await conn.execute(TRACE)
@@ -85,3 +89,26 @@ async def test_without_a_connection_a_call_is_not_recorded() -> None:
     assert reply.choices[0].message.content == "ok"
     assert requests[0]["temperature"] == 0.7
     assert requests[0]["gateway"]["cache"] == "off"
+
+
+async def test_a_long_reply_comes_back_whole_from_its_chunks() -> None:
+    text = json.dumps({"title": "Sattu for summer", "sections": ["a heading"] * 20})
+    call = gateway.Call(role="planner", prompt="outline", version="1", user_id="acme")
+    reply = await gateway.chat(None, fake_gateway([], content=text), HELLO, call, model="standard")
+    assert reply.choices[0].message.content == text
+    assert reply.choices[0].finish_reason == "stop"
+    assert reply.usage is not None and reply.usage.prompt_tokens == 12
+    assert gateway.json_reply(reply) is not None
+
+
+async def test_a_stream_that_breaks_off_is_traced_and_raised(
+    conn: psycopg.AsyncConnection,
+) -> None:
+    ctx = await _ctx(conn, fake_gateway([], content="x" * 100, break_stream=True))
+
+    with pytest.raises(openai.APIError, match="upstream down mid-stream"):
+        await ctx.chat(HELLO, role="writer", prompt="write", version="3")
+
+    cur = await conn.execute(TRACE)
+    [row] = await cur.fetchall()
+    assert row[8] == "req-1" and "upstream down mid-stream" in row[13]

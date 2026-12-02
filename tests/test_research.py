@@ -381,9 +381,8 @@ async def test_the_worker_runs_research_and_the_post_waits_at_the_outline(
         conn, brand="acme", topic="Sattu for summer", language="en", target_words=1500
     )
 
-    await worker.run(
-        settings.model_copy(update={"min_page_words": 20}), pipeline.RUNNERS, drain=True
-    )
+    research_only = {"research": pipeline.RUNNERS["research"]}  # the outline has its own tests
+    await worker.run(settings.model_copy(update={"min_page_words": 20}), research_only, drain=True)
 
     post = await jobs.get(conn, post_id)
     assert post is not None and (post.stage, post.state) == ("outline", "queued"), post.error

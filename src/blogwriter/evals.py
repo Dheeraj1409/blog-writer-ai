@@ -5,8 +5,8 @@ after every prompt or model change (the spec). `queue` makes an eval run: each t
 ordinary post, tagged with the run, that the ordinary worker runs, so an eval measures the
 pipeline as it really runs. An eval post's outline is approved without a person, it's never
 published, and its model calls skip the gateway's cache (jobs.py). `score_topics` then scores
-what each stage made against the spec's rules for it: the brief now (F2), the outline, draft,
-checks and scorecard as those stages are built. A run can start from another run's briefs
+what each stage made against the spec's rules for it: the brief (F2) and the outline (F3) now,
+the draft, checks and scorecard as those stages are built. A run can start from another run's briefs
 (BASE), so a change to a later stage is measured on the same research, without the web.
 
 The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
@@ -33,7 +33,7 @@ import yaml
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from blogwriter import brand, claims, jobs, research
+from blogwriter import brand, claims, jobs, outline, research
 from blogwriter import brief as briefs
 from blogwriter.claims import Flag, Rule, Unit
 from blogwriter.config import ROLES, Settings
@@ -49,6 +49,7 @@ VERSIONS: dict[str, str] = {
     "research-facts": research.FACTS_VERSION,
     "research-coverage": research.COVERAGE_VERSION,
     "research-angle": research.ANGLE_VERSION,
+    "outline": outline.OUTLINE_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -552,6 +553,7 @@ async def score_topics(conn: psycopg.AsyncConnection, name: str, topics: TopicSe
                 "state": state,
                 "error": error,
                 "research": await _research(conn, post_id, research_post),
+                "outline": await _outline(conn, post_id, slug, profile),
             }
         )
     all_posts = [p[0] for p in posts] + [p[7] for p in posts if p[7] is not None]
@@ -585,14 +587,98 @@ async def _research(conn: psycopg.AsyncConnection, post_id: int, research_post: 
     output, started, finished = row
     made = briefs.Brief.model_validate(output)
     scores = score_brief(made, await briefs.check(conn, made))
+    calls = await _stage_calls(conn, research_post, "research", started, finished)
+    return scores | calls | {"from_base": research_post != post_id}
+
+
+# The outline (F3), as code can check it: the spec's numbers (a title and 2 alternatives, under
+# 155 characters, 4-6 FAQ questions, 2-4 pictures), the SEO checklist's keyword checks (F7 asks
+# for the keyword in the title and a heading), and this project's bar for the rest.
+OUTLINE_CHECKS = {
+    "titles": "a title and 2 alternatives",
+    "keyword_title": "the main keyword in the title",
+    "keyword_heading": "the main keyword in a heading",
+    "meta": "a meta description under 155 characters",
+    "sections": "3-8 main (H2) sections",
+    "cited": "every main section cites a fact",
+    "faq": "4-6 FAQ questions, each answered by a fact",
+    "pictures": "a cover and 2-4 pictures in the post",
+    "wording": "no claim rule or avoid word fires on its text",
+    "sources": "at least half the brief's sources cited",
+}
+
+
+def score_outline(made: outline.Outline, b: briefs.Brief, profile: brand.Profile) -> dict:
+    errors, notes = outline.review(made, b, profile)
+    cited = set(outline.cited_facts(made))
+    sources = {f.source for f in b.facts if f.id in cited}
+    h2 = [s for s in made.sections if s.level == 2]
+    pictures = sum(s.picture is not None for s in made.sections)
+    flagged = outline.wording(made, profile)
+    checks = {
+        "titles": bool(made.title) and len(made.alternatives) == 2,
+        "keyword_title": outline.has_phrase(made.title, b.main_keyword),
+        "keyword_heading": any(outline.has_phrase(s.heading, b.main_keyword) for s in h2),
+        "meta": 0 < len(made.meta_description) <= outline.MAX_META,
+        "sections": outline.MIN_SECTIONS <= len(h2) <= outline.MAX_SECTIONS,
+        "cited": all(s.facts for s in outline.main_sections(made)),
+        "faq": outline.MIN_FAQ <= len(made.faq) <= outline.MAX_FAQ
+        and all(f.facts for f in made.faq),
+        "pictures": bool(made.cover) and outline.MIN_PICTURES <= pictures <= outline.MAX_PICTURES,
+        "wording": not flagged,
+        "sources": bool(b.sources) and 2 * len(sources) >= len(b.sources),
+    }
+    return {
+        "made_by": made.made_by,
+        "sections": len(h2),
+        "subsections": len(made.sections) - len(h2),
+        "faq": len(made.faq),
+        "pictures": pictures,
+        "facts_cited": len(cited),
+        "facts": len(b.facts),
+        "sources_cited": len(sources),
+        "repairs": list(made.repairs),
+        "errors": errors,
+        "flagged": flagged,
+        "notes": len(notes),
+        "checks": checks,
+        "passed": sum(checks.values()),
+        "title": made.title,
+    }
+
+
+async def _outline(
+    conn: psycopg.AsyncConnection, post_id: int, slug: str, profile_version: int | None
+) -> dict | None:
+    """The outline's scores, and the stage's time and calls."""
+    cur = await conn.execute(
+        "SELECT o.output, o.started_at, o.finished_at, r.output FROM stage_runs o"
+        " JOIN stage_runs r ON r.post_id = o.post_id AND r.stage = 'research'"
+        " WHERE o.post_id = %s AND o.stage = 'outline' AND o.finished_at IS NOT NULL",
+        (post_id,),
+    )
+    if (row := await cur.fetchone()) is None:
+        return None
+    output, started, finished, research_output = row
+    _, profile = await brand.get(conn, slug, profile_version)
+    made = outline.Outline.model_validate(output)
+    scores = score_outline(made, briefs.Brief.model_validate(research_output), profile)
+    return scores | await _stage_calls(conn, post_id, "outline", started, finished)
+
+
+async def _stage_calls(
+    conn: psycopg.AsyncConnection, post_id: int, stage: str, started: datetime, finished: datetime
+) -> dict:
+    """The stage's time (STARTED to FINISHED: its first attempt to its end), and POST_ID's
+    model calls in it."""
     cur = await conn.execute(
         "SELECT count(*), count(error), coalesce(sum(ms), 0), coalesce(sum(input_tokens), 0),"
         " coalesce(sum(output_tokens), 0), count(*) FILTER (WHERE cache = 'hit')"
-        " FROM model_calls WHERE post_id = %s AND stage = 'research'",
-        (research_post,),
+        " FROM model_calls WHERE post_id = %s AND stage = %s",
+        (post_id, stage),
     )
     calls, failed, ms, tokens_in, tokens_out, hits = await cur.fetchone()  # type: ignore[misc]
-    return scores | {
+    return {
         "minutes": round((finished - started).total_seconds() / 60, 1),
         "model_minutes": round(ms / 60_000, 1),
         "calls": calls,
@@ -600,7 +686,6 @@ async def _research(conn: psycopg.AsyncConnection, post_id: int, research_post: 
         "cache_hits": hits,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
-        "from_base": research_post != post_id,
     }
 
 
@@ -632,7 +717,34 @@ def _summary(items: list[dict]) -> dict:
         lang: _research_summary([i["research"] for i in scored if i["language"] == lang])
         for lang in ("en", "hinglish")
     }
+    planned = [i for i in items if i.get("outline") is not None]
+    out["outline"] = _outline_summary([i["outline"] for i in planned])
+    out["outline"]["by_language"] = {
+        lang: _outline_summary([i["outline"] for i in planned if i["language"] == lang])
+        for lang in ("en", "hinglish")
+    }
     return out
+
+
+def _outline_summary(os: list[dict]) -> dict:
+    if not os:
+        return {"outlines": 0}
+    return {
+        "outlines": len(os),
+        # The F3 checklist: the share of its checks an outline passes, on average.
+        "checklist": round(statistics.fmean(o["passed"] / len(OUTLINE_CHECKS) for o in os), 3),
+        "checks": {c: _share(sum(o["checks"][c] for o in os), len(os)) for c in OUTLINE_CHECKS},
+        "fallbacks": sum(o["made_by"] == "fallback" for o in os),
+        "with_repairs": sum(bool(o["repairs"]) for o in os),
+        "errors": sum(len(o["errors"]) for o in os),
+        "facts_cited_share": _share(sum(o["facts_cited"] for o in os), sum(o["facts"] for o in os)),
+        "minutes_median": round(statistics.median(o["minutes"] for o in os), 1),
+        "model_minutes_median": round(statistics.median(o["model_minutes"] for o in os), 1),
+        "calls": sum(o["calls"] for o in os),
+        "failed_calls": sum(o["failed_calls"] for o in os),
+        "tokens_in": sum(o["tokens_in"] for o in os),
+        "tokens_out": sum(o["tokens_out"] for o in os),
+    }
 
 
 def _research_summary(rs: list[dict]) -> dict:

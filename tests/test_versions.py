@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from blogwriter import claims, research, voice
+from blogwriter import claims, outline, research, voice
 
 
 def digest(*parts: str) -> str:
@@ -36,6 +36,8 @@ def prompt(system: str, schema: dict) -> str:
          prompt(research.ANGLE_SYSTEM, research.ANGLE_SCHEMA), ("1", "58862846f1d35cb3")),
         ("voice", voice.PROMPT_VERSION, prompt(voice.SYSTEM, voice.SCHEMA),
          ("1", "dc0c95b98e3fa68e")),
+        ("outline", outline.OUTLINE_VERSION,
+         prompt(outline.OUTLINE_SYSTEM, outline.OUTLINE_SCHEMA), ("1", "0bc7c15ee61bff27")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],
