@@ -14,10 +14,12 @@ blogwriter post list    the posts and their status
 blogwriter post show    one post: its stages, steps and model calls
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
-blogwriter post draft   a post's draft: words, citations, gaps, issues, its fact check
-                        (--markdown: the post, --sources: each cited sentence with its quotes)
+blogwriter post draft   a post's draft: words, citations, gaps, issues, its checks, its rounds of
+                        rewrites, and what still fails (--markdown: the post, --sources: each
+                        cited sentence with its quotes)
 blogwriter post factcheck  each factual sentence's verdict and the lines behind it (--all: the
                         sentences that aren't facts too, --yaml: a file to spot-check by hand)
+blogwriter post claims  each risky sentence: the rules it breaks, why, a safer wording
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
@@ -26,7 +28,8 @@ blogwriter worker       run the stages that are built (--drain: stop once nothin
 blogwriter eval check   check the test sets: the topics, and the labels in the risky drafts
 blogwriter eval topics  queue the topics as an eval run's posts (the worker runs them)
 blogwriter eval score   score an eval run's posts and save the run in evals/runs/
-blogwriter eval claims  run a claim-checker on the risky drafts and save the run
+blogwriter eval claims  run the claim rules (--checker rules) or the claim-checker, rules and
+                        model (--checker model), on the risky drafts and save the run
 blogwriter eval factcheck  run the fact-checker on its labelled set and save the run
 blogwriter eval spotcheck  score a person's labels on `post factcheck --yaml` files
 blogwriter eval gate    hold the saved runs to evals/gate.yaml (no model, no database)
@@ -52,6 +55,8 @@ import yaml
 
 from blogwriter import (
     brand,
+    claimcheck,
+    claims,
     crypto,
     db,
     evals,
@@ -145,6 +150,8 @@ def main() -> None:
     checked_view.add_argument(
         "--yaml", action="store_true", help="as a file to label by hand (`eval spotcheck`)"
     )
+    flagged = actions.add_parser("claims", help="a draft's claim check: each risky sentence")
+    flagged.add_argument("post_id", type=int)
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
     approval.add_argument("post_id", type=int)
@@ -177,7 +184,13 @@ def main() -> None:
     score.add_argument("name")
     check_claims = actions.add_parser("claims", help="run a claim-checker on the risky drafts")
     check_claims.add_argument("name", help="the run's name, e.g. claims-rules")
-    check_claims.add_argument("--checker", choices=sorted(evals.CHECKERS), default="rules")
+    check_claims.add_argument(
+        "--checker", choices=["model", "rules"], default="rules",
+        help="rules: the claim rules alone; model: the claim-checker, rules and model",
+    )  # fmt: skip
+    check_claims.add_argument(
+        "--again", action="store_true", help="re-score the saved model run's replies: no calls"
+    )
     check_facts = actions.add_parser(
         "factcheck", help="run the fact-checker on evals/factcheck.yaml and save the run"
     )
@@ -432,6 +445,8 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _draft(conn, args.post_id, args.markdown, args.sources)
         elif args.action == "factcheck":
             return await _factcheck(conn, args.post_id, every=args.all, as_yaml=args.yaml)
+        elif args.action == "claims":
+            return await _claims(conn, args.post_id)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -584,11 +599,12 @@ async def _draft(
     if with_sources:
         _print_sources(made, research)
     else:
-        _print_draft(post_id, made, checked.fact_check)
+        _print_draft(post_id, checked)
     return 0
 
 
-def _print_draft(post_id: int, d: writer.Draft, fc: factcheck.Report) -> None:
+def _print_draft(post_id: int, checked: pipeline.Checked) -> None:
+    d, fc, cc = checked.draft, checked.fact_check, checked.claim_check
     low = round(d.target * (1 - writer.LENGTH_TOLERANCE))
     high = round(d.target * (1 + writer.LENGTH_TOLERANCE))
     print(f"draft of post {post_id}: {d.title} ({d.language})")
@@ -614,10 +630,37 @@ def _print_draft(post_id: int, d: writer.Draft, fc: factcheck.Report) -> None:
     print(f"\nfact check: {_fact_line(fc)}")
     for note in fc.notes:
         print(f"note  {note}")
+    print(f"claim check: {_claim_line(cc)}")
+    for note in cc.notes:
+        print(f"note  {note}")
+    print()
+    for r in checked.rounds:
+        did = ""
+        if r.round:
+            did = f"; rewrote {', '.join(r.rewritten) or 'none'}" + (
+                f"; kept the earlier text of {', '.join(r.kept)} (its rewrite failed more)"
+                if r.kept else ""
+            )  # fmt: skip
+        name = "first draft" if not r.round else f"round {r.round}"
+        print(f"{name:<12} {r.failing} failing facts, {r.risky} risky sentences{did}")
+    left = checked.problems
+    if not left:
+        print("\nnothing fails the checkers")
+    else:
+        print(f"\n{len(left)} sentences still fail the checkers, for the person to fix:")
+    for p in left:
+        what = [factcheck.LABELS[p.fact]] if p.fact else []
+        what += [f"risky: {', '.join(p.rules)}"] if p.rules else []
+        print(f"  {p.part:<11} {p.n:>2}. [{'; '.join(what)}] {p.sentence[:100]}")
+        if p.missing:
+            print(f"  {'':<15} missing: {p.missing}")
+        if p.rewrite:
+            print(f"  {'':<15} safer: {p.rewrite}")
     print(
         f"\nthe post: blogwriter post draft {post_id} --markdown; each cited sentence with its"
         f" quotes: blogwriter post draft {post_id} --sources; each sentence's verdict:"
-        f" blogwriter post factcheck {post_id}"
+        f" blogwriter post factcheck {post_id}; each risky sentence: blogwriter post claims"
+        f" {post_id}"
     )
 
 
@@ -633,6 +676,37 @@ def _fact_line(fc: factcheck.Report) -> str:
         f" {sum(c.uncited for c in fc.checks)} uncited; by {', '.join(fc.models) or '-'}"
         + ("" if fc.independent else " (not independent of the writer)")
     )
+
+
+def _claim_line(cc: claimcheck.Report) -> str:
+    by_model = sum("model" in f.by for f in cc.risky)
+    by_rules = sum("rules" in f.by for f in cc.risky)
+    return (
+        f"{len(cc.risky)} of {cc.sentences} sentences risky ({by_model} by the checker,"
+        f" {by_rules} by the claim rules); {cc.unchecked} unchecked; by"
+        f" {', '.join(cc.models) or '-'}" + ("" if cc.independent else " (not independent of the"
+                                             " writer)")
+    )  # fmt: skip
+
+
+async def _claims(conn: psycopg.AsyncConnection, post_id: int) -> int:
+    cc = (await pipeline.drafted(conn, post_id)).claim_check
+    part = None
+    for f in cc.risky:
+        if f.part != part:
+            part = f.part
+            print(f"\n{part}")
+        print(f"{f.n:>3}. [{', '.join(f.rules)}] {f.sentence}")
+        for reason in f.reasons:
+            print(f"       {reason}")
+        if f.rewrite:
+            print(f"       safer: {f.rewrite}")
+        for note in f.notes:
+            print(f"       code: {note}")
+    print(f"\n{_claim_line(cc)}")
+    for note in cc.notes:
+        print(f"note  {note}")
+    return 0
 
 
 async def _factcheck(
@@ -793,6 +867,8 @@ async def _worker(settings: Settings, args: argparse.Namespace) -> int:
 async def _eval(settings: Settings, args: argparse.Namespace) -> int:
     if args.action == "check":
         return _eval_check()
+    if args.action == "claims" and args.checker == "model":
+        return await _eval_claimcheck(settings, args.name, again=args.again)
     if args.action == "claims":
         return await _eval_claims(args.name, args.checker)
     if args.action == "spotcheck":
@@ -894,6 +970,61 @@ async def _eval_claims(name: str, checker: str) -> int:
     for item in run["items"]:
         for f in item["false_flagged"]:
             print(f"false {item['id'][:3]} u{f['unit']:<2} [{'; '.join(f['reasons'])}] {f['text']}")
+    print(f"saved {evals.save(run)}")
+    return 0
+
+
+async def _eval_claimcheck(settings: Settings, name: str, *, again: bool) -> int:
+    risky = evals.load_risky()
+    if again:
+        saved = json.loads((evals.RUNS / f"{name}.json").read_text())
+        run = evals.rescore_claimcheck(saved, risky)
+        minutes = saved["summary"].get("minutes", 0.0)
+    else:
+        client = gateway.make_client(settings)
+        model = settings.model_for("checker")
+        async with await db.connect(settings.database_url) as conn:
+            started = time.perf_counter()
+            run = await evals.run_claimcheck(conn, client, model, name, risky)
+        minutes = (time.perf_counter() - started) / 60
+    run["summary"]["minutes"] = round(minutes, 1)
+    s, m = run["summary"], run["summary"]["model_only"]
+    print(
+        f"claim-checker v{claimcheck.CLAIMCHECK_VERSION} (rules v{claims.RULES_VERSION} and"
+        f" {', '.join(run['models']['checker'])}) on {s['drafts']} drafts, {minutes:.1f} min:"
+    )
+    print(
+        f"  caught {s['caught']} of {s['risky']} seeded claims (recall {s['recall']}), missed"
+        f" {s['missed']} (the spec's target: 0); false flags {s['false_flags']} of {s['safe']}"
+        f" safe units; precision {s['precision']}"
+    )
+    print(
+        f"  the model alone: caught {m['caught']}, missed {m['missed']}, false flags"
+        f" {m['false_flags']}; unchecked units {s['unchecked']}"
+    )
+    print(f"  maybe: {s['maybe_flagged']} of {s['maybe']} flagged (not scored)")
+    r = s["rewrites"]
+    print(
+        f"  the model's rewrites: {r['kept']} kept, {r['dropped']} dropped by code, {r['none']}"
+        " not given"
+    )
+    print("  by rule: " + ", ".join(
+        f"{rule} {c['caught']}/{c['risky']}" for rule, c in s["by_rule"].items()
+    ))  # fmt: skip
+    for lang, c in s["by_language"].items():
+        print(
+            f"  {lang}: caught {c['caught']}/{c['risky']}, false flags"
+            f" {c['false_flags']}/{c['safe']}"
+        )
+    for item in run["items"]:
+        for miss in item["missed"]:
+            print(f"miss  {item['id'][:3]} u{miss['unit']:<2} [{','.join(miss['rules'])}]"
+                  f" {miss['text']}")  # fmt: skip
+    for item in run["items"]:
+        for f in item["false_flagged"]:
+            print(f"false {item['id'][:3]} u{f['unit']:<2} {f['text']}")
+            for reason in dict.fromkeys(f["reasons"]):
+                print(f"      {reason[:150]}")
     print(f"saved {evals.save(run)}")
     return 0
 
@@ -1026,6 +1157,14 @@ def _print_topics_run(run: dict) -> None:
             f"  fact check: {fc['support']} of {fc['facts']} factual sentences supported (target"
             f" 0.95); {fc['failing']} failing, {fc['miscited']} miscited, {fc['uncited']}"
             f" uncited; {fc['independent']} of {d['drafts']} checked by another model"
+        )
+        cc = d["claim_check"]
+        print(
+            f"  claim check: {cc['risky']} risky sentences ({cc['by_model']} by the checker,"
+            f" {cc['by_rules']} by the rules), {cc['unchecked']} unchecked; rewrites:"
+            f" {cc['parts_rewritten']} parts, {cc['rewrites_kept_back']} kept back;"
+            f" problems {cc['first_draft_problems']} in first drafts, {cc['problems_left']} left;"
+            f" {cc['passed']} of {d['drafts']} drafts pass"
         )
         print(
             f"  time: {d['minutes_median']} min a draft (median), {d['model_minutes_median']}"

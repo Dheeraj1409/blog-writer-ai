@@ -12,9 +12,8 @@
 # sources) come with the first full run.
 
 checks:
-  # The claim rules alone on the 20 seeded drafts (claims.py). Not the claim-checker: the model
-  # checker (Topic 9) goes on top of them and gets the spec's target of 0 missed. These bounds
-  # keep a change to the rules from catching less, or flagging more safe sentences.
+  # The claim rules alone on the 20 seeded drafts (claims.py): the claim-checker's first layer.
+  # These bounds keep a change to the rules from catching less, or flagging more safe sentences.
   - run: claims-rules
     metric: missed
     ceiling: 18
@@ -22,6 +21,18 @@ checks:
   - run: claims-rules
     metric: false_flags
     ceiling: 3
+
+  # The claim-checker the pipeline runs (claimcheck.py): the rules and llama3.2, either flags.
+  # The spec's target is 0 missed; llama3.2 adds 6 catches to the rules' 30 and 17 false flags.
+  # Ceilings at this run's result plus one for a model's noise; a hosted checker should bring
+  # both down and move them with it.
+  - run: claims-llama32
+    metric: missed
+    ceiling: 13
+    target: 0
+  - run: claims-llama32
+    metric: false_flags
+    ceiling: 21
 
   # The fact-checker on its labelled set (evals/factcheck.yaml), llama3.2 with code's audit.
   # A false Supported is a failing sentence passed to the reader: the spec's 95% support score

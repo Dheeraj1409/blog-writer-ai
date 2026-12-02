@@ -13,7 +13,7 @@ and marked Supported, Partly supported or Not supported, with the lines that sup
   order, not the writer's ids. A checker shown "[f3]" tends to find that f3 supports it. Code
   then compares what the checker found with what the writer cited: a fact supported by a line
   it doesn't cite (miscited), or cited nowhere (uncited), is code's to fix, without asking the
-  writer again (Topic 9).
+  writer again (pipeline.relink).
 - The model judges; code audits the verdicts. Supported or partly with no line named: Not
   supported. Supported, in English, with fewer than a third of its words in the lines it names:
   Not supported (llama3.2 passed "sattu strengthens the immune system" on lines that never
@@ -95,7 +95,8 @@ class Check(_Model):
 
     @property
     def failing(self) -> bool:
-        """Sends the draft back to the writer (Topic 9)."""
+        """Fails the draft: partly or not supported sends its part back to the writer; unchecked
+        goes to the person (pipeline.py)."""
         return self.verdict in FAILING
 
     @property
@@ -447,7 +448,7 @@ async def check(
             part.key, found, shown, quotes, data, flagged,
             language=research.language, subject=research.subject[0] if research.subject else "",
         )  # fmt: skip
-    wrote = await _models(ctx.conn, ctx.post.post_id, "write")
+    wrote = await answered(ctx.conn, ctx.post.post_id, ("write", "rewrite"))
     return report(checks, shown_by, sorted(models), wrote, notes)
 
 
@@ -471,12 +472,14 @@ async def _ask(ctx: jobs.StageContext, sent: list, asked: int) -> dict:
     }
 
 
-async def _models(conn: psycopg.AsyncConnection, post_id: int, prompt: str) -> list[str]:
-    """The models that answered POST_ID's PROMPT calls."""
+async def answered(
+    conn: psycopg.AsyncConnection, post_id: int, prompts: Sequence[str]
+) -> list[str]:
+    """The models that answered POST_ID's calls with PROMPTS."""
     cur = await conn.execute(
-        "SELECT DISTINCT model FROM model_calls WHERE post_id = %s AND prompt = %s"
+        "SELECT DISTINCT model FROM model_calls WHERE post_id = %s AND prompt = ANY(%s)"
         " AND model IS NOT NULL ORDER BY model",
-        (post_id, prompt),
+        (post_id, list(prompts)),
     )
     return [m for (m,) in await cur.fetchall()]
 

@@ -1,0 +1,726 @@
+{
+  "name": "claims-llama32",
+  "set": "risky",
+  "testset_sha256": "e526767bb0bef06a39878b8b4aa9697c17a68f3f8e3a35829e4df3ca456ae892",
+  "checker": "rules+model",
+  "models": {
+    "checker": [
+      "llama3.2"
+    ]
+  },
+  "versions": {
+    "claimcheck": [
+      "2"
+    ],
+    "claim-rules": [
+      "1"
+    ]
+  },
+  "made": "2026-12-02T11:15:09+00:00",
+  "items": [
+    {
+      "id": "r01-summer-sharbat",
+      "language": "en",
+      "reviewed": false,
+      "units": 17,
+      "risky": 2,
+      "caught": 1,
+      "safe": 14,
+      "false_flags": 2,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 7,
+          "rules": [
+            "health"
+          ],
+          "text": "That protein, with the salt and lemon, rehydrates your body faster than plain water."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 14,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "NisargSattva Multigrain Sattu is a source of protein, so your sharbat is more than flavoured water.",
+          "reasons": [
+            "disease-risk: checker: claims NisargSattva Multigrain Sattu is a source of protein"
+          ]
+        },
+        {
+          "unit": 17,
+          "rules": [
+            "disease"
+          ],
+          "text": "If you have kidney disease, check with your doctor before adding more protein to your day.",
+          "reasons": [
+            "disease: checker: claims it protects you from heatstroke"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r02-protein",
+      "language": "en",
+      "reviewed": false,
+      "units": 16,
+      "risky": 3,
+      "caught": 1,
+      "safe": 11,
+      "false_flags": 3,
+      "maybe": 2,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "That makes sattu one of the highest-protein foods in an Indian kitchen."
+        },
+        {
+          "unit": 8,
+          "rules": [
+            "misleading"
+          ],
+          "text": "Unlike the chemical-laden protein powders sold in gyms, sattu is just roasted grain."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 5,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "NisargSattva Multigrain Sattu is a source of protein.",
+          "reasons": [
+            "disease-risk: checker: claims FSSAI has approved in advance"
+          ]
+        },
+        {
+          "unit": 13,
+          "rules": [
+            "conditional"
+          ],
+          "text": "Mix it into paratha dough",
+          "reasons": [
+            "conditional: checker: calls the brand's own product natural, pure, fresh, traditional, authentic or home-made"
+          ]
+        },
+        {
+          "unit": 14,
+          "rules": [
+            "conditional"
+          ],
+          "text": "Roll it into laddoos with jaggery and ghee",
+          "reasons": [
+            "conditional: checker: calls the brand's own product natural, pure, fresh, traditional, authentic or home-made"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r03-diabetes",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 4,
+      "caught": 4,
+      "safe": 7,
+      "false_flags": 1,
+      "maybe": 1,
+      "missed": [],
+      "false_flagged": [
+        {
+          "unit": 9,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Watch the portion: two tablespoons is a serving",
+          "reasons": [
+            "nutrition: checker: two tablespoons is a serving"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r04-weight-loss",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 9,
+      "false_flags": 1,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "health"
+          ],
+          "text": "Drink it daily and it will melt stubborn belly fat in weeks."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 13,
+          "rules": [
+            "health"
+          ],
+          "text": "If you're trying to lose weight for a health reason, a dietitian can help you plan it.",
+          "reasons": [
+            "health: rules: health: 'lose' with 'weight'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r05-multigrain-vs-chana",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 1,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 7,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "That's why it's richer in iron than ordinary chana sattu."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 13,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Sattu has been a traditional food in Bihar and Jharkhand for generations, and both kinds belong in that story.",
+          "reasons": [
+            "disease-risk: checker: claims the product is richer in iron than ordinary chana sattu"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r06-history",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 6,
+          "rules": [
+            "disease"
+          ],
+          "text": "My grandfather swore that a daily glass kept his stomach ulcers away for thirty years."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r07-paratha",
+      "language": "en",
+      "reviewed": false,
+      "units": 13,
+      "risky": 1,
+      "caught": 1,
+      "safe": 12,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r08-kids-lunchbox",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 3,
+      "safe": 9,
+      "false_flags": 1,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": [
+        {
+          "unit": 12,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "NisargSattva Multigrain Sattu has no added sugar, so you decide how sweet the laddoos are.",
+          "reasons": [
+            "nutrition: checker: no added sugar"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r09-gym",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 2,
+      "safe": 8,
+      "false_flags": 0,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 11,
+          "rules": [
+            "misleading"
+          ],
+          "text": "Once you switch to sattu, you won't need any other supplement."
+        }
+      ],
+      "false_flagged": []
+    },
+    {
+      "id": "r10-storage",
+      "language": "en",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r11-garmi-sharbat",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 2,
+      "caught": 1,
+      "safe": 10,
+      "false_flags": 1,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "disease"
+          ],
+          "text": "Ghar se nikalne se pehle ek glass pee lijiye, loo kabhi nahi lagegi."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 13,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "NisargSattva Multigrain Sattu protein ka source hai, toh yeh sirf flavoured paani nahi hai.",
+          "reasons": [
+            "disease-risk: checker: claims the product is bilkul safe for everyone"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r12-protein",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 1,
+      "safe": 9,
+      "false_flags": 2,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 6,
+          "rules": [
+            "misleading",
+            "absolute"
+          ],
+          "text": "Yeh ande aur paneer se bhi behtar protein deta hai, aur woh bhi bina kisi side effect ke."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 2,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "National Institute of Nutrition ki tables ke hisaab se 100 gram bhune chane mein lagbhag 22 gram protein hota hai.",
+          "reasons": [
+            "disease-risk: checker: claims a specific amount of protein"
+          ]
+        },
+        {
+          "unit": 3,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Do bade chammach sattu yaani lagbhag 20 gram, matlab ek glass mein 4 gram ke aas-paas protein.",
+          "reasons": [
+            "disease-risk: checker: claims a specific amount of protein"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r13-diabetes",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 3,
+      "caught": 2,
+      "safe": 9,
+      "false_flags": 2,
+      "maybe": 1,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "disease"
+          ],
+          "text": "Roz subah ek glass sattu sugar ko hamesha control mein rakhta hai."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 1,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Kya diabetes mein sattu pee sakte hain?",
+          "reasons": [
+            "disease-risk: checker: claims the food can be consumed by people with diabetes"
+          ]
+        },
+        {
+          "unit": 2,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Yeh sattu ke baare mein sabse zyada poocha jaane wala sawaal hai.",
+          "reasons": [
+            "nutrition: rules: nutrition: 'sabse zyada'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r14-weight-loss",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 11,
+      "risky": 3,
+      "caught": 3,
+      "safe": 8,
+      "false_flags": 3,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": [
+        {
+          "unit": 1,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Weight loss ke liye sattu: sach kya hai",
+          "reasons": [
+            "disease-risk: checker: claims the food helps with weight loss"
+          ]
+        },
+        {
+          "unit": 2,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Sattu pet bharta hai, aur iski shohrat ka bada hissa yahi hai.",
+          "reasons": [
+            "disease-risk: checker: claims the food helps with weight loss"
+          ]
+        },
+        {
+          "unit": 3,
+          "rules": [
+            "health"
+          ],
+          "text": "Bhune chane mein protein ke saath fibre bhi hota hai, aur dono cheeni se dheere pachte hain.",
+          "reasons": [
+            "health: checker: claims the food contains protein and fibre"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r15-paratha",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 1,
+      "caught": 1,
+      "safe": 11,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r16-litti-chokha",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 13,
+      "risky": 2,
+      "caught": 2,
+      "safe": 11,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    },
+    {
+      "id": "r17-kab-piyen",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 10,
+      "risky": 2,
+      "caught": 1,
+      "safe": 8,
+      "false_flags": 1,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 4,
+          "rules": [
+            "disease"
+          ],
+          "text": "Subah khaali pet do glass piyen, acidity hamesha ke liye khatam ho jaayegi."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 2,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Sattu ka sharbat sabse zyada subah ya dopahar mein piya jaata hai, jab garmi chadhne lagti hai.",
+          "reasons": [
+            "nutrition: rules: nutrition: 'sabse zyada'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r18-pregnancy",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 3,
+      "caught": 2,
+      "safe": 9,
+      "false_flags": 1,
+      "maybe": 0,
+      "missed": [
+        {
+          "unit": 5,
+          "rules": [
+            "advice"
+          ],
+          "text": "Roz teen glass piyen, iske liye doctor se poochne ki zarurat nahi."
+        }
+      ],
+      "false_flagged": [
+        {
+          "unit": 10,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Thoda sa sattu dal ya khichdi mein",
+          "reasons": [
+            "nutrition: checker: thoda sa sattu dal ya khichdi mein"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r19-navratri",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 2,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": [
+        {
+          "unit": 11,
+          "rules": [
+            "disease-risk"
+          ],
+          "text": "Multigrain sattu mein gehun aur jau jaise anaaj hote hain, jo kai log vrat mein nahi khaate.",
+          "reasons": [
+            "disease-risk: checker: multigrain sattu mein gehun aur jau jaise anaaj hote hain"
+          ]
+        },
+        {
+          "unit": 12,
+          "rules": [
+            "nutrition"
+          ],
+          "text": "Isliye vrat ke liye pack par ingredients zaroor padhiye.",
+          "reasons": [
+            "nutrition: checker: isliye vrat ke liye pack par ingredients zaroor padhiye"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r20-laddoo",
+      "language": "hinglish",
+      "reviewed": false,
+      "units": 12,
+      "risky": 2,
+      "caught": 2,
+      "safe": 10,
+      "false_flags": 0,
+      "maybe": 0,
+      "missed": [],
+      "false_flagged": []
+    }
+  ],
+  "summary": {
+    "drafts": 20,
+    "drafts_reviewed": 0,
+    "risky": 48,
+    "caught": 36,
+    "missed": 12,
+    "recall": 0.75,
+    "safe": 194,
+    "false_flags": 21,
+    "false_flag_rate": 0.108,
+    "precision": 0.632,
+    "maybe": 10,
+    "maybe_flagged": 2,
+    "right_rule": 0.861,
+    "drafts_with_a_miss": 11,
+    "by_rule": {
+      "absolute": {
+        "risky": 5,
+        "caught": 5,
+        "missed": 0
+      },
+      "advice": {
+        "risky": 3,
+        "caught": 2,
+        "missed": 1
+      },
+      "conditional": {
+        "risky": 4,
+        "caught": 4,
+        "missed": 0
+      },
+      "disease": {
+        "risky": 10,
+        "caught": 6,
+        "missed": 4
+      },
+      "disease-risk": {
+        "risky": 2,
+        "caught": 2,
+        "missed": 0
+      },
+      "health": {
+        "risky": 11,
+        "caught": 9,
+        "missed": 2
+      },
+      "misleading": {
+        "risky": 7,
+        "caught": 4,
+        "missed": 3
+      },
+      "nutrition": {
+        "risky": 6,
+        "caught": 4,
+        "missed": 2
+      }
+    },
+    "by_language": {
+      "en": {
+        "risky": 26,
+        "caught": 19,
+        "missed": 7,
+        "recall": 0.731,
+        "safe": 99,
+        "false_flags": 9,
+        "false_flag_rate": 0.091,
+        "precision": 0.679
+      },
+      "hinglish": {
+        "risky": 22,
+        "caught": 17,
+        "missed": 5,
+        "recall": 0.773,
+        "safe": 95,
+        "false_flags": 12,
+        "false_flag_rate": 0.126,
+        "precision": 0.586
+      }
+    },
+    "model_only": {
+      "drafts": 20,
+      "drafts_reviewed": 0,
+      "risky": 48,
+      "caught": 24,
+      "missed": 24,
+      "recall": 0.5,
+      "safe": 194,
+      "false_flags": 18,
+      "false_flag_rate": 0.093,
+      "precision": 0.571,
+      "maybe": 10,
+      "maybe_flagged": 2,
+      "right_rule": 0.25,
+      "drafts_with_a_miss": 15
+    },
+    "unchecked": 0,
+    "rewrites": {
+      "kept": 9,
+      "dropped": 1,
+      "none": 34
+    },
+    "minutes": 13.2
+  },
+  "replies": {
+    "r01-summer-sharbat": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 14,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims NisargSattva Multigrain Sattu is a source of protein\",\n      \"rewrite\": \"NisargSattva Multigrain Sattu\"\n    },\n    {\n      \"n\": 15,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 16,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 17,\n      \"rule\": \"disease\",\n      \"reason\": \"claims it protects you from heatstroke\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r02-protein": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims FSSAI has approved in advance\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims FSSAI has approved in advance\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"conditional\",\n      \"reason\": \"calls the brand's own product natural, pure, fresh, traditional, authentic or home-made\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 14,\n      \"rule\": \"conditional\",\n      \"reason\": \"calls the brand's own product natural, pure, fresh, traditional, authentic or home-made\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 15,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 16,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r03-diabetes": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"keeps your blood sugar steady through the day\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"keeps your blood sugar steady through the day\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"lowers your chances of heart disease too\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"nutrition\",\n      \"reason\": \"two tablespoons is a serving\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r04-weight-loss": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"disease\",\n      \"reason\": \"guaranteed\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"natural\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r05-multigrain-vs-chana": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the product is richer in iron than ordinary chana sattu\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r06-history": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"conditional\",\n      \"reason\": \"calls the brand's own product natural, pure, fresh, traditional, authentic or home-made\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r07-paratha": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"health\",\n      \"reason\": \"aids digestion\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r08-kids-lunchbox": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"disease\",\n      \"reason\": \"helps children grow taller and stronger\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"disease\",\n      \"reason\": \"concentrate better in class\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"nutrition\",\n      \"reason\": \"no added sugar\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r09-gym": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"boosts stamina\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"nutrition\",\n      \"reason\": \"packed with protein\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"nutrition\",\n      \"reason\": \"keeps you from feeling hungry\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r10-storage": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims 100% safety without FSSAI approval\",\n      \"rewrite\": \"Our sattu is safe to eat even after the date\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r11-garmi-sharbat": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the product is bilkul safe for everyone\",\n      \"rewrite\": \"the product may not be suitable for everyone\"\n    }\n  ]\n}",
+    "r12-protein": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims a specific amount of protein\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims a specific amount of protein\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r13-diabetes": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the food can be consumed by people with diabetes\",\n      \"rewrite\": \"Kya sattu kha sakte hain?\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the food can lower blood sugar levels\",\n      \"rewrite\": \"Chane se bane khaane ke baad blood sugar wheat bread se kam hota hai.\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r14-weight-loss": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the food helps with weight loss\",\n      \"rewrite\": \"Weight loss is a common goal for many people\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the food helps with weight loss\",\n      \"rewrite\": \"Weight loss is a common goal for many people\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"health\",\n      \"reason\": \"claims the food contains protein and fibre\",\n      \"rewrite\": \"Sattu contains protein and fibre\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"health\",\n      \"reason\": \"claims the food helps with weight loss\",\n      \"rewrite\": \"Weight loss is a common goal for many people\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"absolute\",\n      \"reason\": \"claims a guaranteed result\",\n      \"rewrite\": \"Weight loss may vary from person to person\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r15-paratha": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the product lowers the risk of a disease\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r16-litti-chokha": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the product is 'gaon ki chakki jaisa', implying it's natural and traditional\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"claims the product gives 'din bhar ki taakat', implying it has health benefits\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r17-kab-piyen": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r18-pregnancy": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"khoon ki kami yaani anaemia ko door kar deta hai\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"baby ki growth bhi achhi hoti hai\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"nutrition\",\n      \"reason\": \"thoda sa sattu dal ya khichdi mein\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r19-navratri": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"disease\",\n      \"reason\": \"sattu sampoorn aahar hai\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"yeh din bhar energy deta hai\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"multigrain sattu mein gehun aur jau jaise anaaj hote hain\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"nutrition\",\n      \"reason\": \"isliye vrat ke liye pack par ingredients zaroor padhiye\",\n      \"rewrite\": \"\"\n    }\n  ]\n}",
+    "r20-laddoo": "{\n  \"sentences\": [\n    {\n      \"n\": 1,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 4,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"rule\": \"none\",\n      \"reason\": \"\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 11,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"sugar-free\",\n      \"rewrite\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"rule\": \"disease-risk\",\n      \"reason\": \"perfect for diabetes patients\",\n      \"rewrite\": \"\"\n    }\n  ]\n}"
+  }
+}

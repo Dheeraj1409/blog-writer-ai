@@ -412,9 +412,11 @@ async def test_the_worker_writes_the_draft_and_the_post_goes_on_to_the_scorecard
     checks = [r for r in requests if r["gateway"]["feature"] == "checker"]
     requests = [r for r in requests if r["gateway"]["feature"] == "writer"]
     assert again and len(requests) == 11 + len(again)
-    # Then the fact-checker, once per part: the writer's sentences copy their quotes, so every
-    # cited one is supported; the filler isn't a fact.
-    assert len(checks) == 11
+    # Then the fact-checker and the claim-checker, once per part each: the writer's sentences
+    # copy their quotes, so every cited one is supported; the filler isn't a fact; nothing is
+    # risky, so nothing is written again.
+    assert len(checks) == 22
+    assert not checked.claim_check.risky and checked.passed and len(checked.rounds) == 1
     assert {c.verdict for c in checked.fact_check.checks} == {"supported", "not_a_fact"}
     assert all(p.cited == p.planned for p in d.parts)
     assert not [i for i in d.issues if i.kind in ("number", "figure", "script")]

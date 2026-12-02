@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx2 as httpx  # the HTTP library the openai SDK runs on
 from openai import AsyncOpenAI
 
-from blogwriter import brand, voice
+from blogwriter import brand, claimcheck, voice
 from blogwriter import brief as briefs
 
 WORDS = " ".join(["Stir the sattu into a little water first, then top up the glass."] * 12)
@@ -273,7 +273,9 @@ def brief(**changes: object) -> briefs.Brief:
 
 def checker(body: dict) -> str:
     """A fact-checker: a sentence sharing 4 words in a row with a line is supported by it, any
-    other is not a fact."""
+    other is not a fact. A claim-checker's call goes to claimchecker()."""
+    if body["messages"][0]["content"] == claimcheck.CLAIMCHECK_SYSTEM:
+        return claimchecker(body)
     user = body["messages"][1]["content"]
     sentences = re.findall(r"^(\d+): (.*)$", user, re.M)
     lines = re.findall(r"^(e\d+): (.*)$", user, re.M)
@@ -290,6 +292,24 @@ def checker(body: dict) -> str:
             }
         )
     return json.dumps({"sentences": verdicts})
+
+
+# What the fake claim-checker flags: a word -> its rule and a safer wording.
+CLAIM_WORDS = {
+    "immun": ("health", "Many families drink sattu in the hot months."),
+    "cure": ("disease", "Many families drink sattu in the hot months."),
+}
+
+
+def claimchecker(body: dict) -> str:
+    """A claim-checker: a sentence with one of CLAIM_WORDS breaks its rule; any other, none."""
+    user = body["messages"][1]["content"]
+    out = []
+    for n, text in re.findall(r"^(\d+): (.*)$", user, re.M):
+        hit = next((w for w in CLAIM_WORDS if w in text.lower()), None)
+        rule, rewrite = CLAIM_WORDS[hit] if hit else ("none", "")
+        out.append({"n": int(n), "rule": rule, "reason": hit or "", "rewrite": rewrite})
+    return json.dumps({"sentences": out})
 
 
 def _runs(text: str) -> set[tuple[str, ...]]:

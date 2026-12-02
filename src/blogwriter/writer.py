@@ -7,7 +7,7 @@ The model writes the prose; code does the rest.
 - One call per part: the opening, each section, each FAQ answer, the closing. A call gets only
   its part's facts (their quotes, as data) and the outline as a map of the whole post, so it
   fits a small model's 4,096 tokens, a crash costs one part, and a part can be written again on
-  its own (the checkers' rewrites, Topic 9). Parts don't see each other's text, so on a hosted
+  its own (rewrite(), for the checkers). Parts don't see each other's text, so on a hosted
   model they can run at once.
 - The model cites a fact by its id after the sentence that uses it, "[f3]", and marks a fact it
   needs but wasn't given, "[gap: ...]", instead of guessing it. It never types a link: code turns
@@ -21,12 +21,16 @@ The model writes the prose; code does the rest.
   Notes for the person: the length, the keyword in the first paragraph, planned facts unused.
 - Length: each part has its share of the target, from the outline. If the post lands outside
   10% of the target, every part more than 10% off its share in that direction is asked once
-  more for its share, and the reply closer to it is kept."""
+  more for its share, and the reply closer to it is kept.
+- Rewrites (pipeline.py runs them): a part the checkers failed is asked again in the same
+  conversation: its first call, the text it has now as its answer, then the checkers' notes,
+  sentence by sentence. relink() is code's own fix: a sentence the fact-checker found in other
+  lines than it cites, or citing none, cites those lines."""
 
 import asyncio
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -79,6 +83,7 @@ class Written(Part):
     unlinked: int = 0  # links the model typed, their addresses removed
     long_paragraphs: int = 0  # over MAX_PARAGRAPH_SENTENCES as the model wrote them (code split)
     asked_again: bool = False  # for its length
+    rewritten: int = 0  # rounds it was written again for the checkers
     repairs: list[str] = []
 
 
@@ -119,7 +124,7 @@ class Draft(_Model):
         return [(p.key, g) for p in self.parts for g in p.gaps]
 
 
-# The stage: pipeline.draft() runs the writer, then the fact-checker.
+# The stage: pipeline.draft() runs the writer, then the checkers and the rewrites they ask for.
 
 
 async def write(ctx: jobs.StageContext) -> Draft:
@@ -165,15 +170,22 @@ async def write(ctx: jobs.StageContext) -> Draft:
     return assemble(made, written, research, profile)
 
 
-async def _ask(ctx: jobs.StageContext, sent: list, part: Part) -> dict:
+async def _ask(
+    ctx: jobs.StageContext,
+    sent: list,
+    part: Part,
+    prompt: str = "write",
+    version: str | None = None,  # the prompt's: WRITE_VERSION for "write"
+    seed: int = SEED,
+) -> dict:
     reply = await ctx.chat(
         sent,
         role="writer",
-        prompt="write",
-        version=WRITE_VERSION,
+        prompt=prompt,
+        version=version or WRITE_VERSION,
         max_tokens=max(200, int(part.target * TOKENS_PER_WORD) + TOKEN_ROOM),
         temperature=TEMPERATURE,
-        seed=SEED,
+        seed=seed,
     )
     choice = reply.choices[0]
     return {"reply": choice.message.content or "", "finish": choice.finish_reason}
@@ -350,6 +362,100 @@ def shorter_or_longer(part: Written) -> str:
         f" about {part.target} words: the same facts with their ids in brackets, the same gaps"
         " marked, no heading."
     )
+
+
+# Rewrites for the checkers
+
+REWRITE_VERSION = "1"
+REWRITE = (
+    "Checkers found problems in these sentences of what you wrote:\n{notes}\n\nWrite the part"
+    " again: fix each of these sentences or leave it out, and keep the other sentences as they"
+    " are. The same facts with their ids in brackets, the gaps marked, no heading, about"
+    " {target} words."
+)
+
+
+async def rewrite(
+    ctx: jobs.StageContext,
+    made: outline.Outline,
+    research: briefs.Brief,
+    profile: brand.Profile,
+    draft: Draft,
+    notes: Mapping[str, Sequence[str]],
+    round: int,
+) -> Draft:
+    """DRAFT with each part named in NOTES (part key -> what the checkers found, a line per
+    sentence) written again; a step per part and ROUND. The model sees the part's first call,
+    the text it has now as its own answer, and the notes."""
+    todo = {p.key: p for p in parts(made)}
+    gate = asyncio.Semaphore(ctx.settings.writer_calls_at_once)
+
+    async def one(old: Written) -> Written:
+        part = todo[old.key]
+        asked = "\n".join(f"- {n}" for n in notes[old.key])
+        sent = [
+            *messages(part, made, research, profile),
+            {"role": "assistant", "content": old.text},
+            {"role": "user", "content": REWRITE.format(notes=asked, target=part.target)},
+        ]
+        async with gate:
+            reply = await ctx.step(
+                f"rewrite:{round}:{old.key}",
+                # A seed per round: round 2's request would otherwise be round 1's (when round
+                # 1's rewrite was worse and its earlier text stands), and the gateway's cache
+                # would hand back the same reply.
+                lambda: _ask(ctx, sent, part, "rewrite", REWRITE_VERSION, SEED + round),
+            )
+        new = build(part, reply["reply"], reply["finish"], research)
+        failed = len(notes[old.key])
+        note = f"written again in round {round} for {failed} sentences the checkers failed"
+        return new.model_copy(
+            update={
+                "asked_again": old.asked_again,
+                "rewritten": old.rewritten + 1,
+                "repairs": [*new.repairs, note],
+            }
+        )
+
+    again = await asyncio.gather(*(one(p) for p in draft.parts if p.key in notes))
+    return swap(made, research, profile, draft, again)
+
+
+def swap(
+    made: outline.Outline,
+    research: briefs.Brief,
+    profile: brand.Profile,
+    draft: Draft,
+    new: Sequence[Written],
+) -> Draft:
+    """DRAFT with NEW in place of the parts with their keys, put together again."""
+    by_key = {p.key: p for p in new}
+    return assemble(made, [by_key.get(p.key, p) for p in draft.parts], research, profile)
+
+
+def relink(part: Written, cite: Mapping[int, Sequence[str]]) -> Written:
+    """PART with its sentence N (as sentences() numbers them) citing CITE[N] in place of what
+    it cites."""
+    text, pos, changed = part.text, 0, 0
+    for n, (_, _, raw) in enumerate(sentences(part.text), 1):
+        at = text.find(raw, pos)
+        if at < 0:
+            continue
+        pos = at + len(raw)
+        if n not in cite:
+            continue
+        bare = _tidy_marks(_MARK.sub("", raw))
+        marks = "".join(f"[{i}]" for i in cite[n])
+        end = re.search(r"[.!?।][\"'”’)]*$", bare)
+        new = f"{bare[: end.start()]} {marks}{end.group(0)}" if end else f"{bare} {marks}"
+        text = text[:at] + new + text[pos:]
+        pos = at + len(new)
+        changed += 1
+    if not changed:
+        return part
+    cited = list(dict.fromkeys(m.group(0)[1:-1] for m in _MARK.finditer(text)))
+    note = f"cited the lines the fact-checker found {changed} sentences in"
+    return part.model_copy(update={"text": text, "cited": cited, "repairs": [*part.repairs, note]})
 
 
 # Building a part from the reply

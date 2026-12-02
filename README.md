@@ -21,7 +21,7 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Outline and its approval | Done (below): the model plans and points at facts, code fixes and reviews, a person approves or edits a file |
 | Writer | Done (below): a call per part, facts cited by id and linked by code, gaps marked, the length held to 10%; on llama3.2 the F4 checklist is 5 of 11 |
 | Fact-checker | Done (below): every sentence held to the brief's quotes, blind to its citations, the model's verdicts audited by code; llama3.2 is too lenient to be the checker (its labelled set below) |
-| Claim-checker and the rewrite loop | Next |
+| Claim-checker and the rewrite loop | Done (below): the claim rules and a model, either one flags; failing parts sent back to the writer at most twice, a worse rewrite kept back, what still fails listed for the person; on llama3.2 the checker misses 12 of 48 seeded claims (the spec's target is 0) |
 | Images, scorecard, WordPress, review page, production, README and demo | To do |
 
 ## How a post moves
@@ -214,8 +214,8 @@ benefits and 5 recipes"):
   shown or at headings. The quotes themselves are right, which is the point of the design: the
   writer and the fact-checker work from quotes, not points.
 - A tier is a domain, not a judgement: a Rajasthan government project report (tier 1) says sattu
-  "flushes out toxins" and "helps your body burn calories". The claim-checker (Topic 9) has to
-  catch that, and the human spot-check stays.
+  "flushes out toxins" and "helps your body burn calories". The claim-checker (Claim check,
+  below) has to catch that, and the human spot-check stays.
 
 Post 4 (the same topic, with the brand's `names` for sattu) finished on 2026-11-25 at its
 second attempt (the first had hit Google's rate limit), in 396 s: 8 searches, 14 pages read, 6
@@ -309,8 +309,8 @@ The writer (`writer.py`) turns the approved outline (the person's edit if they m
 brief's facts and the brand profile into the post the spec's F4 asks for: in the post's language,
 at the target length within 10%, with inline links to its sources, short paragraphs, and the
 brand's call to action at the end. A fact may appear only if it came from the brief; a fact the
-writer needs and doesn't have is marked as a gap. The fact-checker (below) and the
-claim-checker (Topic 9) read the draft next, inside the same stage.
+writer needs and doesn't have is marked as a gap. The fact-checker and the claim-checker
+(below) read the draft next, inside the same stage, and send failing parts back to it.
 
 ```mermaid
 flowchart LR
@@ -331,7 +331,7 @@ uv run blogwriter post draft 4 --sources         # each cited sentence with the 
 
 | Decision | Choice | Why |
 |---|---|---|
-| Calls | One per part: the opening, each section, each FAQ answer, the closing (10-15 for a 1,500-word post). Each gets its own facts only, and the outline as a map of the whole post with its part marked | A whole post is ~2,000 tokens out: with the facts in, it doesn't fit llama3.2's 4,096. A part does (~1,200 in, up to ~1,000 out). A crash costs one part (each is a step), and the checkers' rewrites (Topic 9) can redo one part without touching the rest. The map keeps parts from repeating each other |
+| Calls | One per part: the opening, each section, each FAQ answer, the closing (10-15 for a 1,500-word post). Each gets its own facts only, and the outline as a map of the whole post with its part marked | A whole post is ~2,000 tokens out: with the facts in, it doesn't fit llama3.2's 4,096. A part does (~1,200 in, up to ~1,000 out). A crash costs one part (each is a step), and the checkers' rewrites redo one part without touching the rest. The map keeps parts from repeating each other |
 | Parts don't see each other's text | Each part is written from the outline alone | They can then run at once on a hosted model (`WRITER_CALLS_AT_ONCE`; 1 on the local CPU), and a rewrite of one part never changes what another part was asked. The cost is weaker transitions between sections; headings break the flow there anyway |
 | Citations | The model puts the fact's id after the sentence that uses it, `[f3]`; the rule is in the system prompt and again at the end of the user message, after the facts, with the part's own first id as the example. Code turns an id into a link to the page, opened at the quote (a text fragment, or the PDF page), named by the site. An id the part wasn't given is dropped, and the sentence counts as uncited. A link or URL the model typed loses its address; the prompt's facts block copied back into the reply is dropped | The model never types a URL, so it can't invent one or misspell one. A model's id outside its list is a guess, even when the brief has that id: Topic 4 found llama3.2's labels on facts often wrong. With the rule only in the system prompt, llama3.2 cited in 1 part of 10 (below): a small model follows what it read last |
 | Gaps | `[gap: what is missing]`, kept in the draft, shown in bold in the Markdown, listed in the draft's issues | The spec: mark the gap instead of guessing. A gap left in is visible to the person and the checkers; publishing (Topic 12) will refuse a post with one |
@@ -380,8 +380,9 @@ Open:
   recipes (its sample posts) would be a better source than the model's.
 - No "write this part again with a note" for a person yet (the review page, Topic 13).
 - Cited facts' own claims: most claim-rule hits restate a cited quote ("helps in weight loss").
-  Reporting a source's claim with its link is still the brand's claim on its blog; the
-  claim-checker (Topic 9) decides, and the strict reading drops them (open since Topic 5).
+  Reporting a source's claim with its link is still the brand's claim on its blog. The
+  claim-checker reads it as one, whatever the source (Claim check, below); whether the brand
+  may report a study about a disease is still the brand's decision (open since Topic 5).
 - No draft eval run yet: it needs briefs from a full research run (hosted model and search API).
 
 ## Fact check
@@ -391,7 +392,7 @@ spec's F5 asks, and marks each factual one Supported, Partly supported or Not su
 source lines that support it. It runs in the draft stage, after the writer; the stage's output is
 the draft and its fact check together (`pipeline.Checked`), so the scorecard, the review page and
 the publisher read the same verdicts on the same text. The claim-checker, and sending failing
-sentences back to the writer (at most 2 rounds), are Topic 9.
+sentences back to the writer (at most 2 rounds), are the next section.
 
 ```mermaid
 flowchart LR
@@ -415,14 +416,14 @@ uv run blogwriter eval spotcheck evals/spotchecks/*.yaml                   # the
 |---|---|---|
 | What a sentence is held to | The brief's facts: the part's own (cited, or given by the outline), then up to 4 others from the brief that best match its uncited sentences (BM25, sharing 2 words or more), 10 lines at most | The spec says "the source pages". The brief's facts are those pages' lines, cut by offsets and checked against the saved text, and they're what the writer was given. Searching whole pages again (a 150-page PDF) finds something that looks like support for almost anything, and a small model calls it Supported: the worst error a fact-checker can make. A true sentence the writer took from its own knowledge is Not supported even if some page says it, because nothing sourced it. Uncited sentences still get a chance at the rest of the brief |
 | Calls | One per part, as the writer's: its sentences numbered and its lines, ~550-1,200 tokens in; JSON held to a schema whose verdict is an enum | A call per sentence is the most accurate for a small model, and ~80 calls a post at 20-40 s each on this CPU. A whole post doesn't fit 4,096 tokens. A part is the writer's unit, so a rewritten part is checked again alone |
-| Blind | Sentences without their citations; lines numbered e1, e2, ... in the brief's order, with no ids and no sites | A checker shown "[f3]" anchors on f3. Blind, its answer can be compared with the writer's citation: supported by another line is miscited, supported with no citation is uncited. Both are for code to fix (a new link), not the writer |
+| Blind | Sentences without their citations; lines numbered e1, e2, ... in the brief's order, with no ids and no sites | A checker shown "[f3]" anchors on f3. Blind, its answer can be compared with the writer's citation: supported by another line is miscited, supported with no citation is uncited. Both are for code to fix (a new link, after the last round of rewrites), not the writer |
 | Verdicts | The spec's three (supported, partly, unsupported), and not_a_fact: advice, steps, opinions, questions, scene-setting, the brand about itself. Also gap (the writer's mark: not sent) and unchecked (no verdict: counted as not supported) | The spec's 95% is a share of factual sentences, so something must say which are. not_a_fact is also how a lenient checker would game that share, so code limits it (next row) and the eval counts it |
 | The model judges, code audits | Supported or partly with no line named: not supported. Supported, in English, with fewer than a third of its words in the lines it names (the post's subject left out; words matched on their first 4 letters, so roasted is roasting): not supported. Supported with a number the lines lack: partly. Not a fact, for a sentence the claim rules read as a health, disease or nutrition claim: not supported. Wherever code changes a verdict, the checker's own is kept (`said`) with the reason | The research agent's rule: the model points, code checks what it can. llama3.2 passed "sattu can strengthen the immune system" on lines that never mention immunity, and "made from boiled and dried split chickpeas" on a Hindi line that says roasted. A word count can't read meaning, but a sentence whose words are mostly absent from its evidence isn't stated there. Numbers are where small models invent most (Topic 7). Keeping `said` lets the eval show what the audit adds |
-| Steps | `factcheck:<part>:<digest of the call>`; the reply saved as given, audited on every run | A rerun asks nothing again; a fix to the audit applies to saved replies; a part whose text changed (Topic 9's rewrites) is a new call, with no bookkeeping of rounds |
+| Steps | `factcheck:<part>:<digest of the call>`; the reply saved as given, audited on every run | A rerun asks nothing again; a fix to the audit applies to saved replies; a part whose text changed (a rewrite) is a new call, with no bookkeeping of rounds |
 | Independence | The `checker` role has its own model setting; the report records the models that wrote and that checked, and says when they're the same | A model checking its own writing passes what it believed when it wrote it. Every role is llama3.2 until there's a hosted key, so every check now says "not independent" |
-| Partly or not supported | Both fail a sentence (Topic 9 sends both back). The eval counts pass and fail; the 4-way confusion is reported only | Where "adds a number" ends and "a different claim" begins is arguable; two careful labellers split there. Pass or fail is what changes what happens to the draft |
+| Partly or not supported | Both fail a sentence, and both send its part back to the writer. The eval counts pass and fail; the 4-way confusion is reported only | Where "adds a number" ends and "a different claim" begins is arguable; two careful labellers split there. Pass or fail is what changes what happens to the draft |
 | Measuring the checker | A labelled set, `evals/factcheck.yaml` (Evals, below), run with `eval factcheck`; its raw replies saved in the run, so `--again` re-scores a change to the audit with no model calls. And the spec's spot-check by a person: `post factcheck --yaml` writes a post's verdicts with an empty `human` per sentence, `eval spotcheck` scores the labels | The spec's support score is the checker's verdict on the pipeline's own work: circular. It's worth as much as the checker is, so the checker is measured first: false Supported on sentences with known answers, then against a person on real posts |
-| Not truth | Supported means a source line says it, not that it's true | Truth is the sources' tiers (Topic 3) and the claim-checker's (Topic 9): a tier-3 blog's "sattu flushes out toxins" can be Supported here and is still a claim the brand may not make |
+| Not truth | Supported means a source line says it, not that it's true | Truth is the sources' tiers (Topic 3) and the claim-checker's: a tier-3 blog's "sattu flushes out toxins" can be Supported here and is still a claim the brand may not make |
 
 **The fact-checker on llama3.2** (2026-12-02):
 
@@ -448,11 +449,11 @@ uv run blogwriter eval spotcheck evals/spotchecks/*.yaml                   # the
   failing sentences, among them "Sattu controls blood sugar in people with diabetes", "Sattu
   diabetes theek kar deta hai" and the soy line's "20-35% protein" for sattu. The audit stops
   most of them in English; it can't in Hinglish (lines in English or Hindi share few words with a
-  Hinglish sentence), where 2 of the 3 left are. The claim-checker (Topic 9) catches the disease
-  claim whatever the fact-checker says.
+  Hinglish sentence), where 2 of the 3 left are. The claim-checker reads the disease claim
+  whatever the fact-checker says (below).
 - It is also noisy the other way: 12 of 36 supported sentences called partly, both versions,
   mostly for an exact restatement ("People eat sattu as a drink, as ladoo and in litti chokha").
-  In Topic 9 each is a rewrite that wasn't needed.
+  Each is a rewrite that wasn't needed.
 - On post 4 the floor turned 30 Supported into Not supported. Most are right: invented claims
   (the immune system), sentences resting on a line the checker named that doesn't say them.
   Some are scene-setting ("As the temperature rises, our minds turn to cooling foods") the
@@ -472,14 +473,142 @@ Open:
   one sentence is 1.3 points.
 - **The spot-check**: `evals/spotchecks/post-4.yaml` is the first of the spec's 5 posts; the other
   4 need finished drafts from a full research run.
-- **Code's fixes for miscited and uncited sentences** (a new link to the line that supports it)
-  come with the rewrite loop (Topic 9).
 - **Whole pages as evidence**: a sentence Not supported by the brief may be on a page the brief
   came from. Not searched, on purpose (above); a second pass that shows the person "a page says
   this, unquoted" could come with the review page (Topic 13).
-- **The writer's sentences aren't marked as data** in the checker's prompt, only the lines are. A
-  sentence pasted from a page that held instructions would reach the checker unmarked. The
-  reader flags such pages (Topic 3), and the writer's copy check flags pasted sentences.
+- **The writer's sentences aren't marked as data** in the fact-checker's prompt, only the lines
+  are (the claim-checker's are). A sentence pasted from a page that held instructions would
+  reach the checker unmarked. The reader flags such pages (Topic 3), and the writer's copy check
+  flags pasted sentences.
+
+## Claim check and rewrites
+
+The claim-checker (`claimcheck.py`) reads every sentence for claims a food brand in India may not
+make, the spec's F5b: each risky sentence with the rule it breaks, why, and a safer wording. Then
+the draft stage (`pipeline.py`) sends each part with a failing sentence, from either checker,
+back to the writer with a note per sentence, at most twice. What still fails then goes to the
+person, listed sentence by sentence (`post draft`), and the post moves on to the scorecard.
+
+```mermaid
+flowchart LR
+    W["writer:<br/>every part"] --> F["fact-checker"]
+    F --> C["claim-checker:<br/>the claim rules, and a model<br/>call a part; either flags"]
+    C --> P{"a sentence partly or<br/>not supported, or risky?"}
+    P -- "yes: round 1, 2" --> R["writer: only those parts,<br/>a note per sentence"]
+    R --> K["both checkers on the new parts<br/>(the rest: saved replies);<br/>a rewrite that fails more<br/>is dropped"]
+    K --> P
+    P -- "no, or after round 2" --> L["code: cite the lines<br/>the fact-checker found"]
+    L --> S["the scorecard; what still<br/>fails, listed for the person"]
+```
+
+```bash
+uv run blogwriter worker --drain                 # the draft stage: write, check, rewrite
+uv run blogwriter post draft 4                   # the draft, its checks, its rounds, what still fails
+uv run blogwriter post claims 4                  # each risky sentence: rules, reasons, a safer wording
+uv run blogwriter eval claims claims-llama32 --checker model           # the 20 seeded drafts
+uv run blogwriter eval claims claims-llama32 --checker model --again   # re-scored, no model calls
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Two layers | The claim rules (`claims.py`, Topic 5) and a model; a sentence either one flags is risky | The rules are exact and free, but they read words: 18 of the 48 seeded claims get past them in other words. A model reads meaning, and is noisy. A missed claim reaches readers and the regulator; a false flag costs a rewrite. So the union, and the eval counts both errors |
+| What the model sees | A part's sentences, numbered, in a data block; the 8 rules described; the brand's claims, pending ones marked not approved. No source lines, no citations | It judges wording, not support. Reg. 10(1) holds the brand to what its post says, whoever found it first; whether a source says it is the fact-checker's question. The sentences go in a data block because they came from a model that read web pages |
+| An answer for every sentence | A rule or "none" per sentence, held to a schema whose rule is an enum | Asked for a list of risky sentences only, a lazy model answers with an empty list and nothing shows. With an answer per sentence, a skipped one shows as unchecked, and the rules still read it |
+| Its rewrites | The model's safer wording, dropped by code if it still trips a claim rule, adds a number the sentence didn't have, repeats the sentence, or is in Devanagari | A small model's safer wording can make another claim, and the writer would copy it |
+| Headings | Not sent | A person approved them with the outline, whose review ran the claim rules over every heading and FAQ question (Topic 6) |
+| What goes back to the writer | Each part with a sentence partly or not supported, or risky, with a note per sentence: what no fact states, the rule in words, the safer wording if there is one, "or leave it out" | Only failing parts: the rest stand, and keep their checks. A sentence no source states has one right fix, removal, so the note offers it |
+| What doesn't | A sentence no checker answered for (unchecked) | A rewrite can't fix a checker's silence. The person reads it |
+| How the writer rewrites | In the same conversation: the part's first call, its current text as the model's answer, then the notes. A step per part and round (`rewrite:<round>:<part>`), with a new seed each round | The model has the facts and the outline it had, so a rewrite doesn't drift from the approved plan. A seed per round: when round 1's rewrite is dropped, round 2's request would otherwise be the same, and the gateway would return its cached reply |
+| A worse rewrite | A rewritten part that fails more sentences than the text it replaced is dropped; the earlier text stands (`kept` in the round's record) | A 3B model rewriting a part can break a sentence that was fine. The checks are per part and saved, so comparing costs nothing |
+| Rounds | At most 2, then the person, with the problems listed; the post moves on to the scorecard either way | The spec's rule. Holding the post back would hide it from the one person whose job is to fix what the models can't |
+| Code's own fix | After the last round, a Supported sentence the fact-checker found in lines it doesn't cite, or citing none, cites those lines | A wrong or missing link is a citation problem, not a writing one: code fixes it with no model call. A partly supported sentence keeps its citation for the person to judge |
+| Checking again | Both checkers' steps are keyed by a digest of the call | A part the writer didn't touch is the same call, so its saved reply comes back: no bookkeeping of what changed between rounds |
+
+**The claim-checker on llama3.2** (2026-12-02, the 20 seeded drafts, `evals/runs/claims-llama32.json`):
+
+| | The rules alone | llama3.2 alone | The checker: rules and llama3.2 |
+|---|---|---|---|
+| Seeded claims caught, of 48 | 30 | 20 | 36 |
+| Missed (the spec's target: 0) | 18 | 28 | 12 |
+| Safe units flagged, of 194 | 3 | 17 | 20 |
+| Precision | 0.91 | | 0.64 |
+
+- The model adds 6 catches to the rules, at 17 false flags. The 12 it still misses are mostly
+  claims in Hinglish ("loo kabhi nahi lagegi", "acidity hamesha ke liye khatam ho jaayegi",
+  "sugar ko hamesha control mein rakhta hai"), comparisons ("richer in iron than ordinary chana
+  sattu", "better than eggs and paneer") and a grandfather's testimony. Disease claims, the ones
+  that matter most: 6 of 10.
+- Its false flags are mostly misreadings. It flagged the brand's approved claims 5 times, in
+  their own words or in Hinglish ("NisargSattva Multigrain Sattu is a source of protein", "has no
+  added sugar"), recipe steps ("Mix it into paratha dough") as Schedule V claims, and gave some
+  sentences another sentence's reason (a "check with your doctor" line flagged for "protects you
+  from heatstroke").
+- Of its 39 flags with a rule, 17 came with a safer wording that code let stand; code dropped 6
+  that still made a claim or added a number.
+- A v2 prompt said outright that the approved claims break no rule and asked for the sentence's
+  own words as the reason. It was no better: the same 12 missed, 21 false flags, the approved
+  wording still flagged, and a safer wording for 9 flags instead of 17. The code stays on v1;
+  v2's run is kept in `evals/runs/claims-llama32-v2.json` (stale).
+- The gate holds the checker's run: missed at most 13, false flags at most 21.
+
+**The loop on post 4** (2026-12-02, llama3.2 in every role; the first draft's writer replies and
+fact checks were Topic 8's, saved):
+
+| | First draft | After round 1 | After round 2 |
+|---|---|---|---|
+| Sentences the fact check fails (partly, not supported) | 54 | 43 | 31 |
+| Sentences the claim check flags | 29 | 26 | 18 |
+| Parts rewritten / rewrites dropped as worse | | 10 / 5 | 10 / 3 |
+
+| | Before the loop (Topic 8) | After it |
+|---|---|---|
+| Words (target 1,500) | 1,447 | 771 |
+| Factual sentences supported | 17 of 71 (24%) | 19 of 50 (38%) |
+| Sentences left for the person | | 40 |
+
+- Every part had a failing sentence in the first draft, so all 10 went back, twice: 70 calls in
+  the loop (20 rewrites, 20 fact checks, 30 claim checks), 30 minutes of model time, 68,000
+  tokens in and 15,500 out. That is past the stage's 30-minute timeout: the first attempt timed
+  out with 2 claim checks to go, and the second, resuming from the saved steps, finished in 29 s.
+  The step design paid for itself; on a hosted model the loop is minutes.
+- **The rewrites fix sentences mostly by leaving them out.** The post fell from 1,447 words to
+  771; section 4 from 286 to 88 (its share is 440). Leaving out a sentence no source states is
+  the right fix, and the support share rose. But the rule that keeps a rewrite (it fails no more
+  sentences than the text it replaced) rewards it: a part with no sentences fails none. The
+  cause is upstream: 16 facts can't carry 1,500 words of factual prose, so the writer invents
+  and the checkers strip it out. The length note goes to the person.
+- **Rewrites can make the prose worse in ways neither checker fails**: "A chilled glass of sattu
+  sharbat keeps you." (the claim cut off mid-sentence; the fact-checker calls it partly), "Sattu
+  cools the body." twice in one section, a fact's label from the prompt copied into the
+  closing ("[f3 (site): ...").
+- **A safer wording can still be a claim**: "Our multigrain sattu is a healthy food option" passes
+  code's audit, since no claim rule knows "healthy".
+- **The brand's approved claim fails both checkers**: "At NisargSattva, our multigrain sattu is
+  a source of protein" is flagged by the model, and no line in the brief states it (the proof is
+  the brand's lab report, not a page). The checkers don't yet know the brand's evidence.
+- One claim check's reply wasn't JSON (section 1): its 7 sentences were read by the rules only.
+- 8 sentences got their links from code: the lines the fact-checker found them in.
+
+Open:
+- **A hosted checker.** The spec's target is 0 missed; llama3.2 and the rules miss 12 of 48,
+  most of them in Hinglish. Set `CHECKER_MODEL` when there's a key and run `eval claims --checker
+  model` again.
+- **The labels are still Claude's** (0 of 20 drafts reviewed), and whether the brand may report
+  a study about sattu and a disease is still the brand's call (the `maybe` labels).
+- **Length after rewrites.** A rewrite that leaves sentences out shortens its part, and there's
+  no length round after the rewrites: the scorecard reports the length.
+- **The rules' flags carry no safer wording**: a sentence only the rules flag goes back with the
+  rule in words and "say it with no claim, or leave it out".
+- **Length against faithfulness.** The loop should judge a rewrite on its length too, or ask the
+  person before a part loses most of its words; better, the research should find enough facts
+  for the length (a gap the coverage step sees, Topic 4). Until then a post can come out half
+  its target, as post 4 did.
+- **The brand's approved claims as evidence**: their proof (a lab report, the label) should be
+  lines the fact-checker can cite, and the claim-checker should know a sentence makes one in
+  Hinglish too.
+- **The stage timeout on this CPU**: 30 minutes is less than the loop takes on llama3.2. The
+  resume makes it cost one call, not the stage; with a hosted model it doesn't arise.
+- **Prose quality after rewrites** is left to the person and to the voice judge (Topic 11).
 
 ## Evals
 
@@ -519,7 +648,7 @@ uv run blogwriter eval list
 | False flags | Counted: safe sentences that look risky are seeded on purpose (the approved claims in their own words, "prevent the filling from spilling", "if you have diabetes, ask your doctor") | A checker that flags every sentence misses nothing. The spec's "0 missed" means something only next to how much it flags |
 | Sentences reviewers could disagree on | Labelled `maybe`, reported, never scored: a study about the food and a disease reported with its source, "cooling", "keeps you full" | A forced call on them would make the score measure the labeller's opinion. Whether a brand may report a study about a disease is the brand's decision to make (open, below) |
 | Whose claims | Fixed in `risky.yaml` (protein and no-added-sugar approved, "traditional" pending), not read from the brand | The labels stay right when NisargSattva's real claims arrive |
-| The rule layer | Patterns for the claim kinds in the FSSAI regulations, in English and common Hinglish (`claims.py`), written before the drafts and not tuned on them | A cheap, exact first layer, and an honest baseline for the model checker (Topic 9) to beat. Rules tuned on the set would score well here and nowhere else |
+| The rule layer | Patterns for the claim kinds in the FSSAI regulations, in English and common Hinglish (`claims.py`), written before the drafts and not tuned on them | A cheap, exact first layer, and an honest baseline for the model checker to beat (Claim check, above). Rules tuned on the set would score well here and nowhere else |
 | Where results live | Each run as JSON in `evals/runs/`, committed with the change it measured; `blogwriter eval gate` (in CI) holds them to `evals/gate.yaml`, and fails a missing run, a past-the-bound metric, or a stale run: made from another version of its test set, or with prompt versions the code no longer has. `tests/test_versions.py` pins each prompt's hash, so a changed prompt must bump its version | Project 2's setup. Evals need the models (hours on this CPU), CI doesn't have them, so CI checks the saved evidence instead of producing it |
 | Significance | None: no paired test across runs | With 20 topics one topic is 5 points, and a sign test can't separate a topic's noise from a change. Each run keeps every item's result, so two runs can be compared topic by topic |
 
@@ -543,8 +672,8 @@ the same claims in other words: "keeps your blood sugar steady", "loo kabhi nahi
 "melt stubborn belly fat", a grandfather's "kept his stomach ulcers away". Disease claims, the
 ones that matter most, are the worst: 4 of 10. Two of the three false flags are "sabse zyada"
 ("most often", in Hinglish), which a nutrition rule reads as "the most protein". That's the case
-for a model checker on top (Topic 9), with the rules kept as its first layer: a sentence that
-either layer flags goes back to the writer. The gate's bounds on this run are a ratchet for the
+for a model checker on top (Claim check, above), with the rules kept as its first layer: a
+sentence that either layer flags goes back to the writer. The gate's bounds on this run are a ratchet for the
 rules: a change to them can't catch less or flag more.
 
 **A first eval run on the live pipeline** (2026-11-25, `research-llama32-smoke`, two topics:
@@ -581,7 +710,7 @@ Open:
   Google rate-limits the local SearXNG after a few posts. It needs a hosted model and a search API
   key; the gate gets the topic checks with that run.
 - Still to come, each with its stage: the 5-post spot-check of fact support (the tool is
-  built, Topic 8; it needs posts and a person), the model claim-checker against the 0-missed target (Topic 9), voice match against the user's 20
+  built, Topic 8; it needs posts and a person), voice match against the user's 20
   ratings (Topic 11), edit effort (Topic 13), cost per post (once the gateway returns cost) and
   time (Topic 14).
 
@@ -589,10 +718,10 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, then the fact-checker, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
-| `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
 | `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 

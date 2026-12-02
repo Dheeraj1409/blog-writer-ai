@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from blogwriter import claims, factcheck, outline, research, voice, writer
+from blogwriter import claimcheck, claims, factcheck, outline, research, voice, writer
 
 
 def digest(*parts: str) -> str:
@@ -45,6 +45,11 @@ def prompt(system: str, schema: dict) -> str:
          ("2", "b34486d7a21a3b32")),
         ("factcheck", factcheck.FACTCHECK_VERSION,
          prompt(factcheck.FACTCHECK_SYSTEM, factcheck.FACTCHECK_SCHEMA), ("2", "38eea4719be500a5")),
+        # The claim rules' descriptions are in its system prompt: a change to one changes it.
+        ("claimcheck", claimcheck.CLAIMCHECK_VERSION,
+         prompt(claimcheck.CLAIMCHECK_SYSTEM, claimcheck.CLAIMCHECK_SCHEMA),
+         ("1", "d3af72ba04fc5e3e")),
+        ("rewrite", writer.REWRITE_VERSION, digest(writer.REWRITE), ("1", "3a2d8bc68befa728")),
         ("claim-rules", claims.RULES_VERSION, digest(json.dumps(claims.PATTERNS, sort_keys=True)),
          ("1", "5632cb551c160b10")),
     ],

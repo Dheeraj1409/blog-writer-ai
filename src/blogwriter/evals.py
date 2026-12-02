@@ -18,7 +18,10 @@ verdicts against the labels; the error that matters is a false Supported.
 The risky drafts (evals/risky.yaml): 20 drafts with claims a food brand may not make seeded in
 them, each labelled in place. A claim-checker sees each draft as units (claims.units) and
 answers with unit numbers; `score_claims` counts the seeded claims it missed (the spec's target
-is 0) and the safe units it flagged, since a checker that flags everything misses nothing.
+is 0) and the safe units it flagged, since a checker that flags everything misses nothing. The
+rule layer runs alone (`run_claims`); the claim-checker the pipeline runs, the rules and a model
+together, runs with `run_claimcheck`, its replies saved so a change to the audit is scored on
+them again with no model calls.
 
 A run is saved as JSON in evals/runs/ and committed with the change it measured, as Project 2's
 were; the gate (gate.py) holds the saved runs to floors in evals/gate.yaml."""
@@ -40,7 +43,18 @@ from openai import AsyncOpenAI
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from blogwriter import brand, claims, factcheck, gateway, jobs, outline, pipeline, research, writer
+from blogwriter import (
+    brand,
+    claimcheck,
+    claims,
+    factcheck,
+    gateway,
+    jobs,
+    outline,
+    pipeline,
+    research,
+    writer,
+)
 from blogwriter import brief as briefs
 from blogwriter.claims import Flag, Rule, Unit
 from blogwriter.config import ROLES, Settings
@@ -60,6 +74,8 @@ VERSIONS: dict[str, str] = {
     "outline": outline.OUTLINE_VERSION,
     "write": writer.WRITE_VERSION,
     "factcheck": factcheck.FACTCHECK_VERSION,
+    "claimcheck": claimcheck.CLAIMCHECK_VERSION,
+    "rewrite": writer.REWRITE_VERSION,
     "claim-rules": claims.RULES_VERSION,
 }
 
@@ -230,8 +246,8 @@ def load_risky(path: Path = RISKY) -> Risky:
     return Risky(data.names, checked, drafts, problems)
 
 
-# A claim-checker: a draft's units, the brand's claims, its names and the draft's language ->
-# its flags. The rule layer is one; the model checker (Topic 9) will be another.
+# The rule layer alone: a draft's units, the brand's claims, its names and the draft's language
+# -> its flags. The claim-checker with its model is run_claimcheck.
 Checker = Callable[[list[Unit], list[brand.CheckedClaim], list[str], str], Awaitable[list[Flag]]]
 
 
@@ -355,6 +371,97 @@ def _unit(u: Unit, *, rules: list[str], got: Sequence[Flag] = ()) -> dict:
 
 def _share(a: float, b: float) -> float | None:
     return round(a / b, 3) if b else None
+
+
+async def run_claimcheck(
+    conn: psycopg.AsyncConnection | None,
+    client: AsyncOpenAI,
+    model: str,
+    name: str,
+    risky: Risky,
+    path: Path = RISKY,
+) -> dict:
+    """Each risky draft through the claim-checker (its prompt and call, a call per draft, and
+    its audit, as in a post), scored: the run as saved. MODEL: the checker's."""
+    if risky.problems:
+        raise ValueError(f"{path} has {len(risky.problems)} problems: `blogwriter eval check`")
+    replies: dict[str, str] = {}
+    answered: set[str] = set()
+    for d in risky.drafts:
+        sent = claimcheck.messages(d.units, risky.claims)
+        call = gateway.Call(
+            role="checker", prompt="claimcheck", version=claimcheck.CLAIMCHECK_VERSION,
+            user_id="evals", step=f"claimcheck:{d.id}",
+        )  # fmt: skip
+        reply = await gateway.chat(
+            conn, client, sent, call, model=model, cache="off", **claimcheck.params(len(d.units))
+        )
+        answered.add(reply.model)
+        replies[d.id] = reply.choices[0].message.content or ""
+    run = {
+        "name": name,
+        "set": "risky",
+        "testset_sha256": sha256(path),
+        "checker": "rules+model",
+        "models": {"checker": sorted(answered)},
+        "versions": {
+            "claimcheck": [claimcheck.CLAIMCHECK_VERSION],
+            "claim-rules": [claims.RULES_VERSION],
+        },
+        "replies": replies,
+    }
+    return rescore_claimcheck(run, risky, path)
+
+
+def rescore_claimcheck(run: dict, risky: Risky, path: Path = RISKY) -> dict:
+    """RUN's saved replies audited and scored by the code as it is now, with no model calls.
+    The summary is the claim-checker's (either layer flags); `model_only` is the model's flags
+    alone, to show what each layer adds. Refused if the set, the prompt or the rules changed."""
+    if run.get("testset_sha256") != sha256(path):
+        raise ValueError(f"{path} changed since run {run['name']}: run it again")
+    versions = run.get("versions", {})
+    if versions.get("claimcheck") != [claimcheck.CLAIMCHECK_VERSION] or versions.get(
+        "claim-rules"
+    ) != [claims.RULES_VERSION]:
+        raise ValueError(f"run {run['name']} was made with other claim-checker versions: run it"
+                         " again")  # fmt: skip
+    if "replies" not in run:
+        raise ValueError(f"run {run['name']} has no saved replies: run it again")
+    both: dict[str, list[Flag]] = {}
+    alone: dict[str, list[Flag]] = {}
+    rewrites: Counter[str] = Counter()
+    unchecked = 0
+    for d in risky.drafts:
+        data = claimcheck.parse(run["replies"][d.id])
+        flagged, missing = claimcheck.audit(d.id, d.units, data, risky.claims, risky.names)
+        unchecked += missing
+        both[d.id] = [
+            Flag(unit=f.n, rule=rule, reason="; ".join(f.reasons), rewrite=f.rewrite,
+                 by="+".join(f.by))
+            for f in flagged for rule in f.rules
+        ]  # fmt: skip
+        alone[d.id] = [
+            Flag(unit=f.n, rule=f.rules[0], reason=f.reasons[0], by="model")
+            for f in flagged
+            if "model" in f.by
+        ]
+        for f in flagged:
+            if "model" in f.by:
+                rewrites["kept" if f.rewrite else "dropped" if f.notes else "none"] += 1
+    scored = score_claims(risky.drafts, both)
+    model_only = score_claims(risky.drafts, alone)["summary"]
+    summary = scored["summary"] | {
+        "model_only": {k: v for k, v in model_only.items() if k not in ("by_rule", "by_language")},
+        "unchecked": unchecked,
+        "rewrites": {k: rewrites[k] for k in ("kept", "dropped", "none")},
+    }
+    made = datetime.now(UTC).isoformat(timespec="seconds")
+    kept = {k: v for k, v in run.items() if k not in ("made", "items", "summary", "replies")}
+    return (
+        kept
+        | {"made": made, "items": scored["items"], "summary": summary}
+        | {"replies": run["replies"]}
+    )
 
 
 # Eval runs of the topics
@@ -742,7 +849,10 @@ async def _draft(conn: psycopg.AsyncConnection, post_id: int) -> dict | None:
         return None
     output, started, finished = row
     checked = pipeline.Checked.model_validate(output)
-    scores = score_draft(checked.draft) | {"fact_check": score_fact_check(checked.fact_check)}
+    scores = score_draft(checked.draft) | {
+        "fact_check": score_fact_check(checked.fact_check),
+        "claim_check": score_claim_check(checked),
+    }
     return scores | await _stage_calls(conn, post_id, "draft", started, finished)
 
 
@@ -757,6 +867,26 @@ def score_fact_check(made: factcheck.Report) -> dict:
         "uncited": sum(c.uncited for c in made.checks),
         "changed_by_code": sum(c.said is not None for c in made.checks),
         "independent": made.independent,
+    }
+
+
+def score_claim_check(checked: pipeline.Checked) -> dict:
+    """A draft's claim check, and how its rounds of rewrites went: what reaches the person."""
+    cc = checked.claim_check
+    left = checked.problems
+    return {
+        "risky": len(cc.risky),
+        "rules": dict(sorted(Counter(f.rules[0] for f in cc.risky).items())),
+        "by_model": sum("model" in f.by for f in cc.risky),
+        "by_rules": sum("rules" in f.by for f in cc.risky),
+        "unchecked": cc.unchecked,
+        "independent": cc.independent,
+        "rounds": len(checked.rounds) - 1,
+        "parts_rewritten": sum(len(r.rewritten) for r in checked.rounds),
+        "rewrites_kept_back": sum(len(r.kept) for r in checked.rounds),
+        "first_draft_problems": checked.rounds[0].failing + checked.rounds[0].risky,
+        "problems_left": len(left),
+        "passed": not left,
     }
 
 
@@ -845,6 +975,18 @@ def _draft_summary(ds: list[dict]) -> dict:
             "uncited": sum(c["uncited"] for c in checked),
             "changed_by_code": sum(c["changed_by_code"] for c in checked),
             "independent": sum(c["independent"] for c in checked),
+        },
+        # The claim check and the rewrite rounds: a draft passed if nothing failed at the end.
+        "claim_check": {
+            "risky": sum(d["claim_check"]["risky"] for d in ds),
+            "by_model": sum(d["claim_check"]["by_model"] for d in ds),
+            "by_rules": sum(d["claim_check"]["by_rules"] for d in ds),
+            "unchecked": sum(d["claim_check"]["unchecked"] for d in ds),
+            "parts_rewritten": sum(d["claim_check"]["parts_rewritten"] for d in ds),
+            "rewrites_kept_back": sum(d["claim_check"]["rewrites_kept_back"] for d in ds),
+            "first_draft_problems": sum(d["claim_check"]["first_draft_problems"] for d in ds),
+            "problems_left": sum(d["claim_check"]["problems_left"] for d in ds),
+            "passed": sum(d["claim_check"]["passed"] for d in ds),
         },
         # The F4 checklist: the share of its checks a draft passes, on average.
         "checklist": round(statistics.fmean(d["passed"] / len(DRAFT_CHECKS) for d in ds), 3),
