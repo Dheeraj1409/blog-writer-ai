@@ -731,7 +731,8 @@ def notes(made: Pictures, research: briefs.Brief) -> list[str]:
     out = []
     if made.placeholder:
         out.append(
-            "placeholder images: no image provider is set (IMAGE_PROVIDER); publishing refuses them"
+            "placeholder images: no image provider is set (IMAGE_PROVIDER); only a local"
+            " WordPress takes them"
         )
     for p in made.pictures:
         if not p.options:
@@ -760,7 +761,7 @@ def notes(made: Pictures, research: briefs.Brief) -> list[str]:
 
 # The post's Markdown, and the person's picks
 
-_PLACE = re.compile(r"<!-- picture: .*? -->")
+PLACE = re.compile(r"<!-- picture: .*? -->")
 
 
 def place(markdown: str, made: Pictures) -> str:
@@ -775,7 +776,7 @@ def place(markdown: str, made: Pictures) -> str:
         alt = re.sub(r"[\[\]]", "", p.alt)
         return f"![{alt}]({p.file_name})\n*{p.caption.replace('*', '')}*"
 
-    return _PLACE.sub(one, markdown)
+    return PLACE.sub(one, markdown)
 
 
 async def picked(conn: psycopg.AsyncConnection, post_id: int, made: Pictures) -> Pictures:

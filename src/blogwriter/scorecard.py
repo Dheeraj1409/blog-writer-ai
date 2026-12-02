@@ -9,8 +9,12 @@ Code scores almost all of it, the same way every time and for nothing:
 - Reading level: the Flesch-Kincaid grade for English, by the function that measured the brand's
   samples (voice.reading_grade), so the two compare. Its weights are English syllables, so for
   Hinglish the average sentence length stands in.
-- Links, counted in the post as published: internal (the brand's blog, products and call to
-  action) and external (every other site).
+- Links, counted in the post as published: internal (the brand's blog and WordPress site,
+  products and call to action) and external (every other site). Internal links beyond the call
+  to action come from "Read next": up to MAX_RELATED of the brand's live posts on the subject,
+  found by the site's own search when the brand has a WordPress login (pipeline.score), placed
+  after the call to action. They're found here, before the final approval, so the person
+  approves the links that get published.
 - Claim safety, pass or fail: the claim-checker's verdicts on the body (the draft stage), and the
   claim rules over the text that checker never read: the title, the meta description, headings,
   alt text, captions and the call to action. It fails closed: a sentence the claim-checker gave
@@ -39,6 +43,8 @@ READING_GRADE = 8.0  # US school grade: what a general audience reads easily
 SENTENCE_WORDS = 20.0  # for Hinglish: plain-language guides keep sentences to 15-20 words
 MIN_SITES = 3  # other sites linked: a post built on sources cites more than one or two
 MIN_INTERNAL = 2  # the call to action, and one more page of the brand's: a post or a product
+MAX_RELATED = 2  # the brand's live posts in "Read next"
+READ_NEXT = {"en": "Read next", "hinglish": "Yeh bhi padhein"}
 # The brief's related keywords (search-box phrases) the post uses word for word. No stage is
 # given them yet (the outline and the writer see the main keyword only), so this measures luck.
 MIN_RELATED = 3
@@ -76,6 +82,13 @@ class Links(_Model):
     sites: list[str]  # the other sites linked, in order of first link
 
 
+class Related(_Model):
+    """One of the brand's live posts, for "Read next"."""
+
+    title: str
+    url: str
+
+
 class Safety(_Model):
     passed: bool
     risky: int  # the body's sentences the claim check flags
@@ -106,6 +119,8 @@ class Scorecard(_Model):
     failing_facts: int
     gaps: int
     fixes: list[Fix]
+    related: list[Related] = []  # "Read next", as published
+    notes: list[str] = []
 
     @property
     def seo(self) -> float:
@@ -126,16 +141,23 @@ def score(
     profile: brand.Profile,
     pictures: images.Pictures | None,
     voice_match: voicematch.Voice,
+    related: list[Related] | None = None,
+    site: str | None = None,
+    notes: list[str] | None = None,
 ) -> Scorecard:
     """The scorecard of CHECKED (the draft stage's output), with PICTURES as the person picked
-    them, and the voice as the judge found it."""
+    them, the voice as the judge found it, and RELATED in "Read next". SITE: the brand's
+    WordPress, whose links are the brand's own."""
     d = checked.draft
+    related = related or []
     published = images.place(d.markdown, pictures) if pictures is not None else d.markdown
+    published = with_related(published, related, d.language)
     text = voicematch.body(d)
     measured = voicematch.style(text, d.language)
-    links = count_links(published, profile)
+    links = count_links(published, profile, site)
     safety = claim_safety(checked, profile, pictures, published)
-    checks = seo_checks(d, research, text, measured, profile, pictures, links)
+    own = _hosts(profile, site)
+    checks = seo_checks(d, research, text, measured, profile, pictures, links, own)
     card = Scorecard(
         title=d.title,
         language=d.language,
@@ -152,6 +174,8 @@ def score(
         failing_facts=len(checked.fact_check.failing),
         gaps=len(d.gaps),
         fixes=[],
+        related=related,
+        notes=notes or [],
     )
     return card.model_copy(update={"fixes": fixes(card, checked, pictures, published)})
 
@@ -172,6 +196,7 @@ def seo_checks(
     profile: brand.Profile,
     pictures: images.Pictures | None,
     links: Links,
+    own: list[str],
 ) -> list[Check]:
     kw = d.main_keyword
     low = round(d.target * (1 - writer.LENGTH_TOLERANCE))
@@ -220,7 +245,7 @@ def seo_checks(
         ),
         Check(
             name="links_in", passed=links.internal >= MIN_INTERNAL,
-            found=f"{links.internal} links to {_hosts(profile)[0] if _hosts(profile) else '-'}",
+            found=f"{links.internal} links to {', '.join(own) or '-'}",
         ),
         images_check(pictures, kw),
     ]  # fmt: skip
@@ -263,14 +288,15 @@ def _host(url: str) -> str:
     return host.removeprefix("www.")
 
 
-def _hosts(profile: brand.Profile) -> list[str]:
-    """The brand's own sites: its blog, its products', its call to action's."""
-    urls = [profile.site, *(p.url for p in profile.products if p.url), profile.defaults.cta.url]
+def _hosts(profile: brand.Profile, site: str | None = None) -> list[str]:
+    """The brand's own sites: its blog, its WordPress, its products', its call to action's."""
+    urls = [profile.site, site or "", *(p.url for p in profile.products if p.url)]
+    urls.append(profile.defaults.cta.url)
     return list(dict.fromkeys(h for u in urls if (h := _host(u))))
 
 
-def count_links(markdown: str, profile: brand.Profile) -> Links:
-    own = set(_hosts(profile))
+def count_links(markdown: str, profile: brand.Profile, site: str | None = None) -> Links:
+    own = set(_hosts(profile, site))
     internal = external = 0
     sites: list[str] = []
     for m in _LINK.finditer(markdown):
@@ -282,6 +308,22 @@ def count_links(markdown: str, profile: brand.Profile) -> Links:
         if host not in sites:
             sites.append(host)
     return Links(internal=internal, external=external, sites=sites)
+
+
+def with_related(markdown: str, related: list[Related], language: str) -> str:
+    """MARKDOWN with "Read next" (RELATED) after the call to action, before the sources."""
+    if not related:
+        return markdown
+    rows = "\n".join(
+        f"- [{re.sub(r'[\[\]]', '', r.title)}]({writer.md_url(r.url)})" for r in related
+    )
+    block = f"## {READ_NEXT.get(language, READ_NEXT['en'])}\n\n{rows}"
+    ctas = list(_CTA.finditer(markdown))
+    if not ctas:
+        return f"{markdown.rstrip()}\n\n{block}\n"
+    end = markdown.find("\n", ctas[-1].start())
+    end = len(markdown) if end == -1 else end
+    return f"{markdown[:end]}\n\n{block}{markdown[end:]}"
 
 
 # Claim safety

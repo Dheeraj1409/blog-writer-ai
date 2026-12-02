@@ -66,7 +66,8 @@ class Settings(BaseSettings):
     min_page_words: int = 100  # fewer: a page built by JavaScript, a paywall, a list of links
 
     # Images (images.py). placeholder: plain cards in warm colours, drawn here: no key, no cost,
-    # so the pipeline runs end to end before a provider is chosen; publishing refuses them.
+    # so the pipeline runs end to end before a provider is chosen; only a local WordPress takes
+    # them (publisher.py).
     # openai: an OpenAI-compatible images API (OpenAI's gpt-image models, or another provider's
     # at IMAGE_URL). Images don't go through the gateway: it takes text only.
     image_provider: Literal["placeholder", "openai"] = "placeholder"
@@ -92,6 +93,10 @@ class Settings(BaseSettings):
     judge_samples: int = 2
     judge_sample_words: int = 250
     judge_draft_words: int = 700
+
+    # Publishing (wordpress.py, publisher.py): a call to the brand's WordPress, at most. An image
+    # upload is the slow one: WordPress makes its thumbnails before it answers.
+    wordpress_timeout_s: float = 60.0
 
     # The worker (jobs.py, worker.py).
     lease_s: float = 60.0  # renewed every third of it; past it the worker is presumed dead

@@ -4,7 +4,8 @@ blogwriter migrate      create or update the database schema
 blogwriter check        check Postgres, the gateway, and the model each agent gets
 blogwriter brand setup  check a brand's folder, draft its voice.yaml, save its profile
 blogwriter brand show   a brand's profile: voice, measures, claims, defaults, image style
-blogwriter brand wordpress  store a brand's WordPress login (the password encrypted)
+blogwriter brand wordpress  store a brand's WordPress login (the password encrypted), and check
+                        it: the account, what it may do, the SEO fields, the brand's terms
 blogwriter brand list   list the brands
 blogwriter secret-key   make a key for SECRET_KEYS, which encrypts secrets at rest
 blogwriter web search   search the web as the research agent does: what it sees, with tiers
@@ -25,8 +26,13 @@ blogwriter post images  a draft's pictures: each one's options, file name, alt t
 blogwriter post pick    pick an option for a picture, before the final approval
 blogwriter post score   a post's scorecard: the SEO checklist, reading level, links, voice match,
                         claim safety, and the fixes, the ones before publishing first
+blogwriter post publish  where a post was published: the draft's preview and edit links, its
+                        images (--again: publish again; it makes only what's missing)
+blogwriter post wordpress  what the brand's WordPress holds for a post, found by its marks
+                        (--clean: delete the images a failed publishing left there)
 blogwriter approve      approve the outline (--outline FILE: as edited), or the final post (with
-                        fixes it lists before publishing: --anyway)
+                        fixes it lists before publishing: --anyway); the worker then saves it as a
+                        draft on the brand's WordPress
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
@@ -74,10 +80,12 @@ from blogwriter import (
     jobs,
     outline,
     pipeline,
+    publisher,
     scorecard,
     search,
     voicematch,
     web,
+    wordpress,
     worker,
     writer,
 )
@@ -104,12 +112,12 @@ def main() -> None:
     show_brand.add_argument("--version", type=int, help="default: the latest")
     wordpress = actions.add_parser(
         "wordpress",
-        help="store the WordPress login; the application password is read from"
-        " WP_APP_PASSWORD or asked for",
+        help="store the WordPress login (with --url and --user; the application password is read"
+        " from WP_APP_PASSWORD or asked for), and check it",
     )
     wordpress.add_argument("slug")
-    wordpress.add_argument("--url", required=True, help="the site, e.g. https://example.com")
-    wordpress.add_argument("--user", required=True, help="the WordPress user name")
+    wordpress.add_argument("--url", help="the site, e.g. https://example.com")
+    wordpress.add_argument("--user", help="the WordPress user name (an Author is enough)")
     actions.add_parser("list", help="list the brands")
     key = commands.add_parser("secret-key", help="make a key for SECRET_KEYS")
     key.add_argument("--id", default=f"k{date.today():%Y%m%d}", help="default: k<today>")
@@ -173,6 +181,16 @@ def main() -> None:
     picking.add_argument("option", type=int)
     scoring = actions.add_parser("score", help="a post's scorecard and its fixes")
     scoring.add_argument("post_id", type=int)
+    publishing = actions.add_parser("publish", help="where a post was published: its links")
+    publishing.add_argument("post_id", type=int)
+    publishing.add_argument(
+        "--again", action="store_true", help="publish again: it makes only what's missing"
+    )
+    on_site = actions.add_parser("wordpress", help="what the brand's WordPress holds for a post")
+    on_site.add_argument("post_id", type=int)
+    on_site.add_argument(
+        "--clean", action="store_true", help="delete the images a failed publishing left there"
+    )
 
     approval = commands.add_parser("approve", help="approve the outline, or final post")
     approval.add_argument("post_id", type=int)
@@ -281,7 +299,7 @@ async def _check(settings: Settings, args: argparse.Namespace) -> int:
     if settings.image_provider == "placeholder":
         print(
             "warn images: placeholders, drawn here (set IMAGE_PROVIDER, IMAGE_API_KEY and"
-            " IMAGE_PRICE_USD for an image model); publishing refuses them"
+            " IMAGE_PRICE_USD for an image model); only a local WordPress takes them"
         )
     else:
         print(
@@ -363,20 +381,62 @@ async def _brand(settings: Settings, args: argparse.Namespace) -> int:
                 version, profile = await brand.get(conn, args.slug, args.version)
                 _print_profile(version, profile)
             case "wordpress":
-                if settings.secret_keys is None:
-                    raise ValueError("set SECRET_KEYS in .env first (`blogwriter secret-key`)")
-                keys = Keys(settings.secret_keys.get_secret_value())
-                password = os.environ.get("WP_APP_PASSWORD") or getpass.getpass(
-                    "application password: "
-                )
-                await brand.set_wordpress(conn, keys, args.slug, args.url, args.user, password)
-                print(f"stored {args.slug}'s WordPress login, encrypted with key {keys.current}")
+                if args.url or args.user:
+                    if not (args.url and args.user):
+                        raise ValueError("a login takes both --url and --user")
+                    if settings.secret_keys is None:
+                        raise ValueError("set SECRET_KEYS in .env first (`blogwriter secret-key`)")
+                    keys = Keys(settings.secret_keys.get_secret_value())
+                    password = os.environ.get("WP_APP_PASSWORD") or getpass.getpass(
+                        "application password: "
+                    )
+                    await brand.set_wordpress(conn, keys, args.slug, args.url, args.user, password)
+                    print(
+                        f"stored {args.slug}'s WordPress login, encrypted with key {keys.current}"
+                    )
+                return await _check_wordpress(conn, settings, args.slug)
             case _:
                 for slug, name, version, posts, wp in await brand.list_all(conn):
                     profile = f"profile v{version}" if version else "no profile"
                     login = "WordPress login stored" if wp else "no WordPress login"
                     print(f"{slug:<20} {name:<24} {profile:<12} {posts:>4} posts  {login}")
     return 0
+
+
+async def _check_wordpress(conn: psycopg.AsyncConnection, settings: Settings, slug: str) -> int:
+    login = await wordpress.login(conn, settings, slug)
+    _, profile = await brand.get(conn, slug)
+    async with wordpress.connect(login, settings) as site:
+        try:
+            me = await site.me()
+            takes = await site.post_meta()
+            _, no_categories = await site.terms("categories", profile.defaults.categories)
+            _, no_tags = await site.terms("tags", profile.defaults.tags)
+        except (httpx.HTTPError, wordpress.WordPressError) as e:
+            return int(not _report("wordpress", False, f"{login.url} as {login.user}: {e}"))
+    roles, can = me.get("roles", []), me.get("capabilities", {})
+    lacking = [c for c in ("upload_files", "edit_posts") if not can.get(c)]
+    ok = _report(
+        "wordpress",
+        not lacking,
+        f"{login.url} as {me.get('name')} ({', '.join(roles) or 'no role'})"
+        + (f": may not {', '.join(lacking)}" if lacking else ": may upload images and save drafts"),
+    )
+    if can.get("manage_options"):
+        print("warn the login is an administrator's: an Author account is enough, and can't change"
+              " the site")  # fmt: skip
+    fields = [f for f in wordpress.SEO_DESCRIPTION if f in takes]
+    if fields:
+        print(f"ok   SEO fields: the meta description goes in {', '.join(fields)}")
+    else:
+        print("warn SEO fields: none the REST API takes; the meta description goes in the excerpt"
+              " only (add wordpress/blogwriter-seo.php to the site)")  # fmt: skip
+    missing = [f"category {c}" for c in no_categories] + [f"tag {t}" for t in no_tags]
+    if missing:
+        print(f"warn not on the site, so posts won't get them: {', '.join(missing)}")
+    if settings.image_provider == "placeholder" and not wordpress.local(login.url):
+        print("warn the pictures are placeholders (IMAGE_PROVIDER): this site refuses them")
+    return 0 if ok else 1
 
 
 def _print_setup(done: brand.Setup, folder: Path) -> None:
@@ -496,6 +556,10 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _pick(conn, args.post_id, args.picture, args.option)
         elif args.action == "score":
             return await _score(conn, args.post_id)
+        elif args.action == "publish":
+            return await _publish(conn, args.post_id, again=args.again)
+        elif args.action == "wordpress":
+            return await _on_site(conn, settings, args.post_id, clean=args.clean)
         else:
             await _show(conn, args.post_id)
     return 0
@@ -805,6 +869,68 @@ async def _score(conn: psycopg.AsyncConnection, post_id: int) -> int:
     return 0
 
 
+async def _publish(conn: psycopg.AsyncConnection, post_id: int, *, again: bool) -> int:
+    if again:
+        await jobs.again(conn, post_id)
+        print(f"post {post_id}: queued to publish again (the worker runs it)")
+        return 0
+    post = await jobs.get(conn, post_id)
+    if post is None:
+        raise ValueError(f"no post {post_id}")
+    if post.stage != "publish" or post.state != "done":
+        print(f"post {post_id}: {jobs.status(post)}" + (f": {post.error}" if post.error else ""))
+        return 1
+    p = await pipeline.published(conn, post_id)
+    how = "found there from an earlier run" if p.reused else "saved"
+    print(f"post {post_id}: {how} on {p.site} as post {p.wp_id}, {p.status}")
+    print(f"  preview: {p.preview}")
+    print(f"  edit:    {p.edit}")
+    for m in p.media:
+        print(
+            f"  image    {m.key:<11} {m.wp_id:>5} {'found' if m.reused else 'uploaded':<8} {m.url}"
+        )
+    if p.categories or p.tags:
+        print(f"  terms:   {', '.join(p.categories) or 'no category'};"
+              f" tags {', '.join(p.tags) or 'none'}")  # fmt: skip
+    if not p.reused:
+        where = "the SEO fields and the excerpt" if p.meta_description else "the excerpt only"
+        print(f"  meta description: in {where}")
+    for note in p.notes:
+        print(f"  note     {note}")
+    return 0
+
+
+async def _on_site(
+    conn: psycopg.AsyncConnection, settings: Settings, post_id: int, *, clean: bool
+) -> int:
+    post = await jobs.get(conn, post_id)
+    if post is None:
+        raise ValueError(f"no post {post_id}")
+    login = await wordpress.login(conn, settings, post.brand)
+    k = publisher.key(post)
+    async with wordpress.connect(login, settings) as site:
+        found = await site.find_post(publisher.post_marker(k))
+        media = await publisher.ours(site, k)
+        print(f"post {post_id} on {site.url} (marks {publisher.post_marker(k)}...):")
+        if found is not None:
+            print(f"  post     {found['id']:>5} {found['status']:<8} {found['link']}")
+        for picture, m in media:
+            print(f"  image    {m['id']:>5} {picture:<11} {m['source_url']}")
+        if found is None and not media:
+            print("  nothing")
+            return 0
+        if not clean:
+            return 0
+        if found is not None:
+            print("the draft is there and uses the images: delete it in WordPress first",
+                  file=sys.stderr)  # fmt: skip
+            return 1
+        for _, m in media:
+            await site.delete_media(m["id"])
+        print(f"deleted {len(media)} images")
+    return 0
+
+
 async def _images(conn: psycopg.AsyncConnection, post_id: int, save: Path | None) -> int:
     made = (await pipeline.drafted(conn, post_id)).pictures
     if made is None:
@@ -972,6 +1098,8 @@ async def _show(conn: psycopg.AsyncConnection, post_id: int) -> None:
     print(f"status:  {jobs.status(post)} ({post.state}{attempt})")
     if post.error:
         print(f"error:   {post.error}")
+    if post.stage == "publish" and post.state == "done":
+        print(f"preview: {(await pipeline.published(conn, post_id)).preview}")
     if runs:
         print(f"\n{'stage':<16} {'started':<9} {'took':>10} {'steps':>6}")
     for stage, started, finished, steps in runs:

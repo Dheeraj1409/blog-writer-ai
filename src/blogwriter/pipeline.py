@@ -31,12 +31,18 @@ The output is the draft, what the checkers found in it and the pictures, togethe
 stage (the scorecard, the review page, the publisher) reads the same verdicts on the same text.
 
 The score stage ("Scoring"): the scorecard (F7, scorecard.py) of that output: code's checks, the
-voice judged against the brand's samples (one call), claim safety and the list of fixes."""
+voice judged against the brand's samples (one call), claim safety and the list of fixes, and the
+brand's live posts to link in "Read next", from its WordPress.
+
+The publish stage ("Publishing"), after the person's final approval: the post saved as a draft
+on the brand's WordPress, its images in the media library (F8, publisher.py). An eval run's
+post never gets here; placeholder pictures go to a local site only."""
 
 import asyncio
 import contextlib
 from collections import Counter, defaultdict
 
+import httpx2 as httpx
 import psycopg
 from pydantic import BaseModel, ConfigDict
 
@@ -48,9 +54,11 @@ from blogwriter import (
     images,
     jobs,
     outline,
+    publisher,
     research,
     scorecard,
     voicematch,
+    wordpress,
     writer,
 )
 from blogwriter import brief as briefs
@@ -280,8 +288,95 @@ async def score(ctx: jobs.StageContext) -> dict:
         pictures = await images.picked(ctx.conn, ctx.post.post_id, pictures)
     await ctx.say("judging the voice against the brand's samples")
     voice_match = await voicematch.judge(ctx, checked.draft, profile)
-    card = scorecard.score(checked, research_brief, profile, pictures, voice_match)
+    related, site, notes = await _related(ctx, checked.draft, research_brief)
+    card = scorecard.score(
+        checked, research_brief, profile, pictures, voice_match, related, site, notes
+    )
     return card.model_dump(mode="json")
+
+
+async def _related(
+    ctx: jobs.StageContext, d: writer.Draft, b: briefs.Brief
+) -> tuple[list[scorecard.Related], str | None, list[str]]:
+    """Up to MAX_RELATED of the brand's live posts for "Read next": the site's own search for
+    the main keyword, then the subject. Its site's address, so its links count as the brand's.
+    None of it for an eval post: a run doesn't depend on what the site holds that day. A site
+    that doesn't answer leaves the list empty, with a note: links are worth no failed post."""
+    if ctx.post.eval_run is not None:
+        return [], None, []
+    try:
+        login = await wordpress.login(ctx.conn, ctx.settings, ctx.post.brand)
+    except ValueError as e:
+        return [], None, [f"no posts of the brand's to link in Read next: {e}"]
+    queries = list(dict.fromkeys(q for q in [d.main_keyword, *b.subject[:1]] if q))
+
+    async def search() -> list[dict]:
+        found: dict[str, dict] = {}
+        async with wordpress.connect(login, ctx.settings) as site:
+            for q in queries:
+                for p in await site.published(q, scorecard.MAX_RELATED + 3):
+                    title = wordpress.text(p["title"])
+                    found.setdefault(p["link"], {"title": title, "url": p["link"]})
+                if len(found) >= scorecard.MAX_RELATED:
+                    break
+        return list(found.values())[: scorecard.MAX_RELATED]
+
+    await ctx.say("looking for the brand's posts to link")
+    try:
+        found = await ctx.step("related", search)
+    except (httpx.HTTPError, wordpress.WordPressError) as e:
+        error = str(e) or type(e).__name__
+        return [], login.url, [f"couldn't list the brand's posts on {login.url} ({error})"]
+    notes = [] if found else [f"no live post on {login.url} matches {' or '.join(queries)}"]
+    return [scorecard.Related.model_validate(r) for r in found], login.url, notes
+
+
+async def publish(ctx: jobs.StageContext) -> dict:
+    post = ctx.post
+    if post.eval_run is not None:
+        raise jobs.Permanent("an eval run's post is never published")
+    checked = Checked.model_validate(await ctx.output("draft"))
+    card = scorecard.Scorecard.model_validate(await ctx.output("score"))
+    profile = await ctx.profile()
+    try:
+        login = await wordpress.login(ctx.conn, ctx.settings, post.brand)
+    except ValueError as e:
+        raise jobs.Permanent(str(e)) from None
+    pictures = checked.pictures
+    if pictures is not None:
+        pictures = await images.picked(ctx.conn, post.post_id, pictures)
+        if pictures.placeholder and not wordpress.local(login.url):
+            raise jobs.Permanent(
+                f"the pictures are placeholders, and {login.url} isn't a local site: make them"
+                " with an image model (IMAGE_PROVIDER)"
+            )
+    data = {
+        p.key: await images.image(ctx.conn, p.image.image_id)
+        for p in (pictures.pictures if pictures is not None else [])
+        if p.image is not None
+    }
+    k = publisher.key(post)
+    async with wordpress.connect(login, ctx.settings) as site:
+        try:
+            done = await publisher.send(
+                site, k, checked.draft, pictures, data, card.related, profile, ctx.say
+            )
+        except jobs.LeaseLost:
+            raise  # another worker has the post: what's on the site is its business now
+        except Exception as e:
+            last = isinstance(e, jobs.Permanent) or post.attempts >= ctx.settings.max_attempts
+            left = await publisher.left_behind(site, k, post.post_id, delete=last)
+            message = f"{type(e).__name__}: {str(e) or 'no message'}; {left}"
+            raise (jobs.Permanent if last else publisher.Failed)(message) from e
+    return done.model_dump(mode="json")
+
+
+async def published(conn: psycopg.AsyncConnection, post_id: int) -> publisher.Published:
+    """Where a post was published, once the publish stage has finished."""
+    made = await outline.output(conn, post_id, "publish")
+    if made is None:
+        raise ValueError(f"post {post_id} isn't published yet")
+    return publisher.Published.model_validate(made)
 
 
 async def scored(conn: psycopg.AsyncConnection, post_id: int) -> scorecard.Scorecard:
@@ -297,4 +392,5 @@ RUNNERS: dict[jobs.Stage, jobs.Runner] = {
     "outline": outline.run,
     "draft": draft,
     "score": score,
+    "publish": publish,
 }

@@ -28,5 +28,61 @@ services:
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
 
+  # A local WordPress to publish drafts to, started only when asked for:
+  # `docker compose --profile wordpress up -d --wait`, then `wordpress/setup.sh` once.
+  wordpress-db:
+    image: mariadb:11.8
+    profiles: [wordpress]
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: wordpress
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - wordpress_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  wordpress:
+    image: wordpress:7.1.5-php8.3-apache
+    profiles: [wordpress]
+    depends_on:
+      wordpress-db:
+        condition: service_healthy
+    environment: &wordpress-env
+      WORDPRESS_DB_HOST: wordpress-db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      # WordPress offers application passwords over HTTPS only, or on a site that says it's local.
+      WORDPRESS_CONFIG_EXTRA: define('WP_ENVIRONMENT_TYPE', 'local');
+    ports:
+      - "127.0.0.1:8090:80"
+    volumes:
+      - wordpress_files:/var/www/html
+      - ./wordpress/blogwriter-seo.php:/var/www/html/wp-content/mu-plugins/blogwriter-seo.php:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost/wp-includes/version.php || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # WP-CLI, for wordpress/setup.sh: `docker compose --profile wordpress run --rm wp-cli wp ...`
+  wp-cli:
+    image: wordpress:cli-3.0.1-php8.3
+    profiles: [wordpress]
+    user: "33:33"  # www-data, who owns the site's files in the wordpress image
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    environment: *wordpress-env
+    volumes:
+      - wordpress_files:/var/www/html
+
 volumes:
   postgres_data:
+  wordpress_db:
+  wordpress_files:

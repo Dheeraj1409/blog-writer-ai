@@ -24,7 +24,8 @@ Spec: `../Projects/Project 3 — Blog Writer AI.pdf`
 | Claim-checker and the rewrite loop | Done (below): the claim rules and a model, either one flags; failing parts sent back to the writer at most twice, a worse rewrite kept back, what still fails listed for the person; on llama3.2 the checker misses 12 of 48 seeded claims (the spec's target is 0) |
 | Images | Done (below): a prompt per picture written by code with the brand's style and the rules, options within a per-post budget, sized and saved, alt text and captions checked, the person picks; placeholders until there's an image key |
 | Scorecard | Done (below): 11 SEO checks, the reading level, links, claim safety and the fixes by code; the voice judged against the brand's samples by one call; the final approval refused while fixes before publishing remain. llama3.2 can't grade voice: it ranks 2 of 12 pairs of its test set |
-| WordPress, review page, production, README and demo | To do |
+| WordPress | Done (below): the approved post saved as a draft with its images, terms, featured image, excerpt and SEO fields; never twice, even when a reply is lost; what a failed run uploaded deleted once it fails for good; "Read next" links to the brand's live posts found at scoring; a local WordPress in Docker to try it on |
+| Review page, production, README and demo | To do |
 
 ## How a post moves
 
@@ -713,7 +714,7 @@ uv run blogwriter eval voice voice-llama32   # the judge on evals/voice.yaml
 | The SEO checklist | 11 checks (`scorecard.SEO_CHECKS`), passed or failed; the spec's target is 90%: the main keyword in the title, the first paragraph and a heading; 3 of the brief's related keywords word for word; the length within 10%; the reading level; a meta description under 155 characters with the keyword; the keyword in the slug; links to 3 other sites; 2 links to the brand's own; a cover and alt text on every picture, one with the keyword | F7's items (keyword places, readability, length, links), with the standard on-page items the pipeline already makes (meta, slug, alt text) and the brief's related keywords, the spec's other input. The bars are this project's, set before the real run |
 | Reading level | English: the Flesch-Kincaid grade, by the function that measured the brand's samples, at most 8 or the brand's own if higher. Hinglish: average sentence length, at most 20 words or the brand's | Grade 8 is what a general audience reads easily. Flesch-Kincaid weights English syllables, so it means nothing on Hindi words in Latin letters; sentence length still does |
 | Links | Counted in the post as published: internal (hosts of the brand's blog, products and call to action, or a relative link), external (the rest), and the external sites | The spec asks for the counts. Sites, not links, pass the check: ten links to one page isn't sourcing |
-| Internal links | 2 needed, and every post has 1 (the call to action) | Linking the brand's other posts is real SEO work, and the pipeline doesn't know them yet: the publisher can list them over WordPress's REST API (Topic 12). A check that passes on the call to action alone would hide that |
+| Internal links | 2 needed: the call to action, and the brand's live posts in "Read next" (Topic 12: up to 2, found by the site's own search at scoring, after the call to action). The brand's WordPress counts as its own site | Linking the brand's other posts is real SEO work. A check that passed on the call to action alone would hide a post that links nothing of the brand's. Found at scoring, not publishing, so the person approves the links that get published |
 | Claim safety | Pass only if the claim check flags nothing in the body, gave a verdict on every sentence, and the claim rules find nothing in the title, meta description, headings, alt text, captions or call to action | The claim-checker reads the body only; a heading or a caption is published too. Fails closed: a sentence the model gave no verdict for has passed nothing |
 | The judge's reference | The brand's samples (2, the post's language first, 250 words each), with `voice.yaml` beside them only once a person has reviewed it | The spec judges "against sample posts". An unreviewed `voice.yaml` is llama3.2's guess (its dos are recipe steps, Topic 2), and grading against it would measure the guess |
 | The judge's reply | In this order, held by a JSON schema: the samples' voice and the post's in a few words, the sentences that sound like another writer (up to 3, or none) and those most like the brand (2), each copied from the post with why, then how many sentences sound like another writer: none, a few, about half, most, all. Code maps that to 5-1 (v2) | Evidence before the verdict: the score follows from what was read, and the person gets sentences to rewrite. v1 asked for a 1-5 score against a rubric and got a 4 for everything (below) |
@@ -779,8 +780,9 @@ Open:
   with rewrites of them.
 - **Related keywords**: neither the outline nor the writer is given the brief's related
   keywords, so the check measures luck. Give them to the outline (its prompt's next version).
-- **Internal links**: the publisher can list the blog's posts over WordPress's REST API (Topic
-  12) for the outline or the writer to link.
+- **Internal links** in the text itself: "Read next" (Topic 12) lists the brand's posts after
+  the call to action; linking them from the sentences they fit means giving the outline or the
+  writer the list.
 - **The writer's clean-up** misses a fact line copied mid-paragraph and gaps that repeat the
   prompt's example; the scorecard catches both, the writer should drop or redo them (Topic 7's
   code).
@@ -788,6 +790,87 @@ Open:
   is never judged against its own sample), and its reading level is sentence length only.
 - **A scorecard made once**: a person's edits (the review page, Topic 13) will need it made
   again; picks don't change it.
+
+## Publishing
+
+The publish stage (`publisher.py`, `wordpress.py`) runs once the person approves the final post
+(F8). It saves the post as a draft on the brand's WordPress over the REST API that comes with
+WordPress, its images in the media library, and records the links to preview and edit it. The
+person sets it live, in WordPress.
+
+```mermaid
+flowchart LR
+    A{{"final approval"}} --> F["the post's mark<br/>on the site?"]
+    F -->|found| R["report it:<br/>nothing sent"]
+    F -->|not found| T["the brand's categories<br/>and tags that exist"]
+    T --> M["each picture: its mark<br/>on the site, else upload<br/>with alt text, caption, mark"]
+    M --> P["the post: HTML, figures,<br/>Read next, featured image,<br/>excerpt, SEO fields;<br/>status draft"]
+    P --> L["preview and<br/>edit links"]
+    M -. fails .-> C["images stay for the next attempt;<br/>deleted once the post fails for good"]
+    P -. fails .-> C
+```
+
+```bash
+docker compose --profile wordpress up -d --wait   # a local WordPress on http://localhost:8090
+wordpress/setup.sh                    # once: install, an Author account, the brand's terms, the login stored
+uv run blogwriter brand wordpress nisargsattva    # check the login: the account, SEO fields, terms
+uv run blogwriter approve 4 --anyway  # the final approval; the worker then publishes it
+uv run blogwriter post publish 4      # the preview and edit links, the images
+uv run blogwriter post publish 4 --again    # finds what's there and sends nothing twice
+uv run blogwriter post wordpress 4    # what the site holds for the post (--clean: a failed run's images)
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| Live or draft | Always a draft. No code path sends another status (`Site.create_post` refuses to); setting a post live is the person's, with WordPress's Publish button | The spec: "the default is always Draft; publishing live is a separate action the user approves". WordPress's button is that action, with the preview in front of the person. A second button here would be a second way to publish by mistake |
+| The account | An Author (`wordpress/setup.sh` makes one): uploads images and saves its own posts; can't add terms, install plugins, change the site or touch others' posts. The login check warns on an administrator's | The application password is a key to the site kept in another system: it should open as little as the job needs. WordPress also filters an Author's HTML (kses), which an Editor's or an Administrator's it doesn't |
+| Never twice | A mark on everything it makes: the post an HTML comment (`<!-- blogwriter-<key> -->`), each image its description (`blogwriter-<key>-<picture>-<image hash>`). The key is a hash of the post's id and creation time. Every run looks for the mark before it makes anything | A record in Postgres can't cover the case that matters: WordPress made the image, the reply never came (a timeout, a crash), so nothing was recorded, and the retry makes a second copy. The site is the record, so nothing can disagree with it. The image's hash makes a different image for the same picture a new upload; the creation time keeps a post 4 of another database off this one's draft |
+| A post found on the site | Reported, never changed | A person may have edited the draft there, or set it live. Overwriting their work is worse than a draft that's behind |
+| A failure | Images uploaded stay while attempts remain: the next one finds and uses them. Once the post fails for good (its last attempt, or a refusal), they're deleted, and the post's error says what was deleted and what couldn't be; `post wordpress N` lists what's there, `--clean` deletes a failed run's images | The spec: "if upload fails, nothing half-done is left behind: uploaded images are removed or the user is told exactly what exists". Deleting on every failure would upload them again on every retry. A draft that got made is never cleaned: it uses the images |
+| WordPress's errors | A 4xx (but 408, 409, 425, 429) is a refusal: the post fails at once (a wrong login, a missing permission, a bad request). A 5xx, a timeout or a rate limit is tried again | Asking again gets the same 401. Its message is WordPress's, HTML stripped; the password is in no message (Basic auth headers aren't logged) |
+| Redirects | Not followed: an error naming where the site sent the request | A redirect takes the login to another address |
+| The body | The approved Markdown (with "Read next" as scored) as HTML by markdown-it (CommonMark), HTML in the text escaped, `javascript:` links not made; pictures as the block editor's figures with the class `wp-image-<id>` | The text is a model's, written from web pages: a `<script>` a page slipped in would run for every reader. With the image's id, WordPress adds its own sizes (srcset), width and height, and lazy loading (seen on the local site) |
+| Blocks | Plain HTML: the editor opens the post as one Classic block ("Convert to blocks" splits it) | Block markup that differs from what the editor would write shows as an invalid block, and only a browser can check that. The page is the same either way |
+| Meta description | The excerpt always. Yoast's and Rank Math's fields too, when the site lets the REST API write them: `wordpress/blogwriter-seo.php`, a small plugin that registers them (and prints the meta tag itself when neither plugin runs). Only the fields the site takes are sent; the reply is read back | WordPress has no meta description; the SEO plugins keep theirs in post meta the REST API won't write. Reading back is how a site without the plugin shows up: a note, not a failure |
+| Categories and tags | The brand's defaults that exist on the site; the missing ones listed in the result and the login check | An Author can't add terms, and a tool shouldn't grow a site's taxonomy |
+| Images | The person's pick per picture (else the first), one upload at a time; the cover is the featured image; the description says it's AI-generated, with the provider and model | WordPress makes the thumbnails before it answers: one at a time keeps a small host responsive. The description is where an editor looks |
+| Placeholders | Refused unless the site is local (localhost) | A placeholder on the brand's blog is a broken post; a local site is for trying the flow before there's an image key |
+| Eval posts | Never published: the approval refuses them, and so does the stage | |
+| "Read next" | At scoring: up to 2 of the brand's live posts from the site's search (the main keyword, then the subject), placed after the call to action; a step, so a rerun asks nothing; none for an eval post (a run mustn't depend on what the site holds that day) | The person approves the links that get published, and the scorecard counts them. WordPress ranks its search by relevance; a model adds nothing here |
+| The trace | The stage's output: the site, the post's id and status, the links, each image's id and URL (uploaded or found), the terms set and missing, whether an SEO field took the meta description, notes | `post publish N` prints it; `post show N` the preview link |
+
+**On a local WordPress** (2026-12-02, WordPress 7.1.5 in Docker, post 4's draft with its
+placeholder pictures):
+
+- `wordpress/setup.sh` from nothing in 33 s: WordPress installed, the Author account, the brand's
+  2 categories and 3 tags, an application password stored encrypted (never printed). The login
+  check: "may upload images and save drafts", both SEO plugins' fields taken.
+- Post 4 waits for the final approval, which is the person's, so it was published by a script
+  calling `publisher.send` with a trial mark, not the post's own (the real publish after
+  approval makes its own draft). 5 images and the draft in 3.4 s. Again: 0.2 s, nothing sent, the
+  same post and images found. Failing at the post (a stand-in 503): "5 images uploaded stay: the
+  next attempt uses them"; as the last attempt, "deleted the 5 images it had uploaded: nothing
+  is left".
+- What WordPress kept: a draft with the slug, excerpt, featured image, 2 categories, 3 tags,
+  `_yoast_wpseo_metadesc` and `rank_math_description`, the focus keyword; 4 figures, each given
+  4 sizes (300 to 1200 wide), width, height and lazy loading by WordPress; the draft 404 to the
+  public. The plugin's meta tag, tried on a published post, came out escaped.
+- Found in the run: the setup script's term loop ran `docker compose`, which read the loop's
+  input, so only the first term was made. Fixed (the list on another file descriptor).
+- "Read next" finds nothing for sattu there: the local site has one post, "Hello world!", so the
+  internal-links check still fails on it.
+
+Open:
+- **Images are unattached** (no parent post in the media library): attaching each needs a call
+  after the post exists.
+- **Publishing again after edits** (the review page, Topic 13): a found post is left alone. Updating
+  a draft no person has touched needs a check that it wasn't modified since blogwriter made it.
+- **Two workers in the gap** between looking and making: the lease keeps one owner, but a worker
+  that stalled past its lease mid-upload could still make one copy; the site has no lock to take.
+- **Tried on the local site only**: no HTTPS site, Yoast or Rank Math yet.
+- **An AI-generated label on the page**: the images' descriptions say it; the post doesn't. The
+  brand's call.
+- Scheduled publishing and social post drafts are v2 in the spec.
 
 ## Evals
 
@@ -901,11 +984,12 @@ Open:
 
 | Path | What it holds |
 |---|---|
-| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links, claim safety, the fixes, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
+| `src/blogwriter/` | The package: `config.py` settings and the agents' models, `db.py` connections and migrations, `migrations/` the schema, `jobs.py` the stages, claims, leases, steps and approvals, `worker.py` the worker that runs stages, `pipeline.py` each stage's code (filled in topic by topic), and the draft stage: the writer, the two checkers, the rounds of rewrites, the problems left for the person, `gateway.py` model calls and their trace, `brand.py` brand folders, claim rules, versioned profiles, the WordPress login, `voice.py` samples, the voice measures and the model's draft of `voice.yaml`, `crypto.py` secrets at rest, `search.py` web search (SearXNG, Brave, Tavily), `web.py` the safe page reader, `sources.py` source tiers, `tools.py` the research agent's search, read and suggestions for a post, with budgets, `research.py` the research stage, `passages.py` sentences, passages and BM25, `brief.py` the brief and its fact records, `outline.py` the outline stage, its review and approval, `writer.py` the writer: a call per part, citations made into links, the checks code can make, the length round, rewrites for the checkers, code's new links, `factcheck.py` the fact-checker: lines per part, the blind call, the audit, the report, a person's spot-check, `claimcheck.py` the claim-checker: the call per part, the model's flags joined with the claim rules', rewrites audited, `images.py` the image agent: a prompt per picture, the budget, the provider call, sizing, alt text and captions checked, the person's picks, `scorecard.py` the score stage's checks: the SEO checklist, reading level, links and "Read next", claim safety, the fixes, `publisher.py` the publish stage: marks, images and the draft made once, the HTML, what a failed run left, `wordpress.py` the WordPress REST client, `voicematch.py` the voice-match judge: its samples, the excerpt it reads, the call, the audit, the style beside it, `claims.py` a draft's units, the kinds of risky claim and the rule layer, `evals.py` the test sets, eval runs and their scores, `gate.py` the gate over saved runs, `cli.py` the `blogwriter` command |
 | `brands/` | One folder per brand: `brand.yaml`, `samples/`, `voice.yaml` (NisargSattva's is a placeholder) |
 | `evals/` | The test sets (`topics.yaml`, `risky.yaml`, `factcheck.yaml`, `voice.yaml`), the saved runs (`runs/`), the gate's bounds (`gate.yaml`), a post's fact check for a person to label (`spotchecks/`) |
-| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
-| `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888 |
+| `tests/` | The schema, the job state machine, the worker with stand-in stages, brand setup (claims, versions, the voice drafted once, the login), the research tools (once per post, budgets, the lease), the research stage end to end (a fake web and a scripted model: quotes, tiers, the gap round, a rerun that asks nothing again), the outline (the FAQ, fixes to a scripted reply, the fallback, the review's errors and notes, the word budget, the worker through to the approval, an edit refused or approved), the writer (each part's prompt, replies cleaned, the ways models cite, the post rendered, the checks, the length round, the stage through the worker to the scorecard, a rerun that asks nothing again, a person's edit of the outline), the fact-checker (the lines a part gets, the blind call, each audit rule, the report, the stage with a step per part and a rewritten part checked alone, an eval run's factual support, the labelled set run and re-scored, a person's spot-check), the claim-checker and the rewrite loop (the call, the model's flags joined with the rules', unsafe rewrites dropped, the notes the writer gets, code's new links, a part rewritten and checked again alone, a worse rewrite kept back and the rest left for the person, the risky drafts run and re-scored), the images (prompts with the rules and without the brand's names, file names, the budget, sizing, alt text and captions held to the rules, the stage making them beside the writer, a provider that refuses one picture, fails for a while or refuses the key, a rerun that pays for nothing twice, picks), the scorecard (links in and out, the reading level in both languages, claim safety over the text the checker never read and failing closed, the writer's prompt left in the text, the judge's call with its samples and never its own, its excerpt and audit, the style beside it, the stage through the worker to the final approval and a rerun that asks nothing again, an approval refused until `--anyway`, the voice set run and re-scored), publishing to a fake WordPress (the draft with its images, terms and fields, run again with nothing sent, replies lost after WordPress did the work, a post failing for good and its images deleted, a refusal, placeholders and eval posts refused, a site without the SEO plugin or the terms, the login check, a failed run's images listed and cleaned; the HTML escaped; "Read next"), against a real Postgres in a throwaway database; sentences, passages and fact records; model calls (streamed, a stream that breaks off) and the voice draft against a fake gateway; the page reader and search against a fake web (private addresses against the real client, which refuses them before connecting); the measures; encryption; the claim rules and draft units; the test sets as committed (every label one unit), claim-checker scoring, eval runs (queued once, an eval post's outline approved and never published, no gateway cache, a run from another run's briefs, a brief's scores), the gate, and each prompt pinned to its version |
+| `docker-compose.yml` | Postgres 18 on 127.0.0.1:5435 (the gateway's is on 5433, Project 2's on 5434); SearXNG on 127.0.0.1:8888; with `--profile wordpress`, a local WordPress 7.1.5 on 127.0.0.1:8090, its MariaDB and WP-CLI |
+| `wordpress/` | `setup.sh` sets up the local WordPress for a brand; `blogwriter-seo.php` lets the REST API write the SEO plugins' meta description (a must-use plugin on the local site) |
 | `searxng/settings.yml` | SearXNG's settings: the JSON API on, the limiter off, web engines only |
 
 ## Quick start
@@ -933,16 +1017,17 @@ and which model each agent gets.
 uv run blogwriter brand setup brands/nisargsattva   # drafts voice.yaml the first time (~1 min)
 uv run blogwriter brand show nisargsattva
 uv run blogwriter secret-key            # once: put the line it prints in .env
-uv run blogwriter brand wordpress nisargsattva --url https://example.com --user editor
+wordpress/setup.sh    # a local WordPress for the brand, its login stored: the Publishing section
 uv run blogwriter post new --brand nisargsattva --topic "Sattu for summer: benefits and 5 recipes"
 uv run blogwriter post list
 uv run blogwriter post show 1
-uv run blogwriter worker    # runs the stages that are built: research, outline, draft, score
+uv run blogwriter worker    # runs the stages: research, outline, draft, score, publish
 uv run blogwriter post brief 1
 uv run blogwriter post outline 1   # then approve it (as it is, or edited): the Outline section
 uv run blogwriter post draft 1     # once the worker has written it: the Draft section
 uv run blogwriter post images 1    # its pictures; pick with post pick: the Images section
 uv run blogwriter post score 1     # its scorecard and fixes, then approve: the Scorecard section
+uv run blogwriter post publish 1   # once published: the draft's preview link
 ```
 
 With an old Docker Compose plugin and Docker 29, `docker compose` fails with "client version 1.42

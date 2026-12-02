@@ -1,13 +1,16 @@
 """Fakes the tests share."""
 
+import email
+import itertools
 import json
 import re
 from collections.abc import Callable
+from urllib.parse import parse_qs
 
 import httpx2 as httpx  # the HTTP library the openai SDK runs on
 from openai import AsyncOpenAI
 
-from blogwriter import brand, claimcheck, voice
+from blogwriter import brand, claimcheck, voice, wordpress
 from blogwriter import brief as briefs
 
 WORDS = " ".join(["Stir the sattu into a little water first, then top up the glass."] * 12)
@@ -344,3 +347,163 @@ def judge(body: dict) -> str:
         {"samples_voice": "warm", "post_voice": "plain", "unlike": unlike, "like": like,
          "share": share}
     )  # fmt: skip
+
+
+# WordPress
+
+LIVE_POSTS = [
+    {"title": "Sattu &amp; jaggery laddoos", "link": "https://acme.test/blog/sattu-laddoos"},
+    {"title": "Three sattu parathas", "link": "https://acme.test/blog/sattu-parathas"},
+    {"title": "Mango lassi", "link": "https://acme.test/blog/mango-lassi"},
+]
+_STOPWORDS = {"for", "the", "a", "an", "of", "to", "in", "is", "how", "with"}
+
+
+class WordPress:
+    """WordPress's REST API, in memory: an account, terms, the media library, posts, and the
+    brand's live posts. FAIL queues what goes wrong per (method, path): a status to answer with,
+    or "lost": WordPress does the work, and the reply never comes."""
+
+    def __init__(
+        self,
+        *,
+        roles: tuple[str, ...] = ("author",),
+        meta_fields: tuple[str, ...] = wordpress.SEO_DESCRIPTION + wordpress.SEO_KEYWORD,
+        categories: tuple[str, ...] = ("Recipes",),
+        tags: tuple[str, ...] = (),
+        live: list[dict] | None = None,
+    ) -> None:
+        self.ids = itertools.count(100)
+        self.roles = roles
+        self.meta_fields = set(meta_fields)
+        self.terms = {
+            "categories": {name: next(self.ids) for name in categories},
+            "tags": {name: next(self.ids) for name in tags},
+        }
+        self.media: dict[int, dict] = {}
+        self.posts: dict[int, dict] = {}
+        self.live = [
+            {"id": next(self.ids), "title": {"rendered": p["title"]}, "link": p["link"]}
+            for p in (LIVE_POSTS if live is None else live)
+        ]
+        self.requests: list[tuple[str, str]] = []
+        self.fail: dict[tuple[str, str], list[int | str]] = {}
+
+    @property
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        method = request.method
+        path = request.url.path.removeprefix("/wp-json/wp/v2")
+        self.requests.append((method, path))
+        queued = self.fail.get((method, path))
+        failure = queued.pop(0) if queued else None
+        if isinstance(failure, int):
+            return httpx.Response(
+                failure, json={"code": "fake_error", "message": "<b>it</b> broke"}
+            )
+        response = self.route(method, path, request)
+        if failure == "lost":
+            raise httpx.ReadTimeout("the reply never came", request=request)
+        return response
+
+    def route(self, method: str, path: str, request: httpx.Request) -> httpx.Response:
+        q = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
+        match method, path.split("/")[1:]:
+            case "GET", ["users", "me"]:
+                caps = {"upload_files": True, "edit_posts": True}
+                if "administrator" in self.roles:
+                    caps["manage_options"] = True
+                return httpx.Response(
+                    200, json={"id": 2, "name": "blogwriter", "roles": list(self.roles),
+                               "capabilities": caps},
+                )  # fmt: skip
+            case "OPTIONS", ["posts"]:
+                meta = {f: {"type": "string"} for f in self.meta_fields}
+                return httpx.Response(
+                    200, json={"schema": {"properties": {"meta": {"properties": meta}}}}
+                )
+            case "GET", [("categories" | "tags") as taxonomy]:
+                found = [
+                    {"id": i, "name": n.replace("&", "&amp;")}
+                    for n, i in self.terms[taxonomy].items()
+                    if q.get("search", "").lower() in n.lower()
+                ]
+                return httpx.Response(200, json=found)
+            case "GET", ["media"]:
+                found = [m for m in self.media.values() if _matches(q.get("search", ""), m)]
+                return httpx.Response(200, json=found)
+            case "POST", ["media"]:
+                fields, file_name, data = _form(request)
+                i = next(self.ids)
+                name = file_name
+                taken = {m["source_url"].rsplit("/", 1)[1] for m in self.media.values()}
+                n = 1
+                while name in taken:
+                    name, n = file_name.replace(".jpg", f"-{n}.jpg"), n + 1
+                self.media[i] = {
+                    "id": i,
+                    "source_url": f"http://localhost:8090/wp-content/uploads/2026/12/{name}",
+                    "title": {"raw": fields.get("title", "")},
+                    "alt_text": fields.get("alt_text", ""),
+                    "caption": {"raw": fields.get("caption", "")},
+                    "description": {"raw": fields.get("description", "")},
+                    "bytes": len(data),
+                }
+                return httpx.Response(201, json=self.media[i])
+            case "DELETE", ["media", i]:
+                if int(i) not in self.media:
+                    return httpx.Response(404, json={"code": "rest_post_invalid_id"})
+                return httpx.Response(
+                    200, json={"deleted": True, "previous": self.media.pop(int(i))}
+                )
+            case "GET", ["posts"] if q.get("status") == "publish":
+                words = [w for w in q.get("search", "").lower().split() if w not in _STOPWORDS]
+                found = [
+                    p for p in self.live if all(w in p["title"]["rendered"].lower() for w in words)
+                ]
+                return httpx.Response(200, json=found[: int(q.get("per_page", 10))])
+            case "GET", ["posts"]:
+                found = [p for p in self.posts.values() if _matches(q.get("search", ""), p)]
+                return httpx.Response(200, json=found)
+            case "POST", ["posts"]:
+                body = json.loads(request.content)
+                i = next(self.ids)
+                self.posts[i] = {
+                    "id": i,
+                    "status": body["status"],
+                    "link": f"http://localhost:8090/?p={i}",
+                    "title": {"raw": body["title"]},
+                    "content": {"raw": body["content"]},
+                    "excerpt": {"raw": body["excerpt"]},
+                    "slug": body["slug"],
+                    "featured_media": body.get("featured_media", 0),
+                    "categories": body["categories"],
+                    "tags": body["tags"],
+                    # WordPress keeps the fields registered for the REST API, and drops the rest.
+                    "meta": {k: v for k, v in body["meta"].items() if k in self.meta_fields},
+                }
+                return httpx.Response(201, json=self.posts[i])
+        return httpx.Response(404, json={"code": "rest_no_route", "message": "No route"})
+
+
+def _matches(search: str, item: dict) -> bool:
+    text = " ".join(
+        wordpress.raw(item, f) for f in ("title", "caption", "description", "content", "excerpt")
+    ).lower()
+    return all(w in text for w in search.lower().split())
+
+
+def _form(request: httpx.Request) -> tuple[dict[str, str], str, bytes]:
+    """A multipart/form-data body's fields, and its file's name and bytes."""
+    head = f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+    message = email.message_from_bytes(head + request.content)
+    fields, file_name, data = {}, "", b""
+    for part in message.get_payload():
+        name = part.get_param("name", header="content-disposition")
+        if part.get_filename():
+            file_name, data = part.get_filename(), part.get_payload(decode=True)
+        else:
+            fields[name] = part.get_payload(decode=True).decode()
+    return fields, file_name, data

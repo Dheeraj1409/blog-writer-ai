@@ -336,6 +336,19 @@ async def retry(conn: psycopg.AsyncConnection, post_id: int) -> Stage:
     return row[0]
 
 
+async def again(conn: psycopg.AsyncConnection, post_id: int) -> None:
+    """Queues a published (or failed) post's publish stage again. It finds what the earlier run
+    made on the site and makes only what's missing (publisher.py): never a second post."""
+    cur = await conn.execute(
+        "UPDATE posts SET state = 'queued', attempts = 0, error = NULL, run_after = now(),"
+        " updated_at = now() WHERE post_id = %s AND stage = 'publish'"
+        " AND state IN ('done', 'failed')",
+        (post_id,),
+    )
+    if cur.rowcount == 0:
+        raise ValueError(f"post {post_id} isn't published or failed at publishing")
+
+
 async def cancel(conn: psycopg.AsyncConnection, post_id: int) -> None:
     """Stops a post. A worker running it finds out at its next lease renewal or write."""
     cur = await conn.execute(
