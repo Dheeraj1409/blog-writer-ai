@@ -173,12 +173,14 @@ async def claim(
     lease_s: float,
     max_attempts: int,
     worker: str | None = None,
+    only: int | None = None,
 ) -> Post | None:
     """Takes the oldest post at one of STAGES that is queued (and past its back-off), or whose
     worker's lease ran out, and leases it: a new attempt, by WORKER (default: this process).
-    SKIP LOCKED: workers claiming at once get different posts. A post taken over has its dead
-    worker's attempt closed as lost. A post past MAX_ATTEMPTS fails instead (crashes count, so a
-    stage that kills its worker every time can't loop forever), and the next one is tried."""
+    ONLY: that post or none. SKIP LOCKED: workers claiming at once get different posts. A post
+    taken over has its dead worker's attempt closed as lost. A post past MAX_ATTEMPTS fails
+    instead (crashes count, so a stage that kills its worker every time can't loop forever), and
+    the next one is tried."""
     stages = list(stages)
     while True:
         async with conn.transaction():
@@ -192,13 +194,14 @@ async def claim(
                     WHERE post_id = (
                         SELECT post_id FROM posts
                         WHERE stage = ANY(%(stages)s)
+                          AND (%(only)s::bigint IS NULL OR post_id = %(only)s)
                           AND ((state = 'queued' AND run_after <= now())
                                OR (state = 'running' AND lease_until < now()))
                         ORDER BY post_id LIMIT 1 FOR UPDATE SKIP LOCKED)
                     RETURNING *)
                 SELECT {_COLUMNS} FROM claimed p JOIN brands b USING (brand_id)
                 """,
-                {"lease": lease_s, "stages": stages},
+                {"lease": lease_s, "stages": stages, "only": only},
             )
             post = await cur.fetchone()
             if post is None:

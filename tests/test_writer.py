@@ -333,6 +333,23 @@ def test_a_long_post_asks_again_every_part_well_over_its_share() -> None:
     assert writer.length_round(written, 1500) == [2, 5]
 
 
+def test_a_rewrite_sends_as_many_notes_as_fit_the_writers_context_window() -> None:
+    part = writer.Part(key="section-1", kind="section", target=100)  # max_tokens 300
+    base = [
+        {"role": "system", "content": "s" * 4000},
+        {"role": "user", "content": "u" * 4000},
+        {"role": "assistant", "content": "a" * 2000},
+    ]  # 2,512 tokens as the gateway counts them
+    notes = [f"Sentence {i}: " + "n" * 590 for i in range(10)]  # about 150 tokens each
+    kept = writer.fitting(base, notes, part, 4096)
+    assert kept == notes[: len(kept)] and 0 < len(kept) < len(notes)
+    asked = "\n".join(f"- {n}" for n in kept)
+    sent = [*base, {"role": "user", "content": writer.REWRITE.format(notes=asked, target=100)}]
+    assert writer.tokens(sent) + writer.max_tokens(part) <= 4096
+    assert writer.fitting(base, notes, part, 1000) == notes[:1]  # one at least
+    assert writer.fitting(base, notes, part, 128_000) == notes
+
+
 def test_the_reply_nearer_the_share_is_kept() -> None:
     part = writer.Part(key="section-1", kind="section", target=100)
     short = writer.build(part, " ".join(["word"] * 40) + ".", "stop", fakes.brief())

@@ -24,10 +24,14 @@ async def run(
     *,
     concurrency: int = 1,
     drain: bool = False,
+    only: int | None = None,
 ) -> None:
-    """DRAIN: stop once nothing is runnable (posts in a retry back-off wait for the next run)."""
+    """DRAIN: stop once nothing is runnable (posts in a retry back-off wait for the next run).
+    ONLY: run that post and no other (the demo)."""
     client = gateway.make_client(settings)
-    await asyncio.gather(*(_slot(settings, client, runners, drain) for _ in range(concurrency)))
+    await asyncio.gather(
+        *(_slot(settings, client, runners, drain, only) for _ in range(concurrency))
+    )
 
 
 async def _slot(
@@ -35,6 +39,7 @@ async def _slot(
     client: AsyncOpenAI,
     runners: Mapping[jobs.Stage, jobs.Runner],
     drain: bool,
+    only: int | None,
 ) -> None:
     """Runs posts one after another on its own connection; reconnects if Postgres drops it."""
     while True:
@@ -46,6 +51,7 @@ async def _slot(
                         runners,
                         lease_s=settings.lease_s,
                         max_attempts=settings.max_attempts,
+                        only=only,
                     )
                     if post is not None:
                         await run_stage(conn, client, settings, post, runners[post.stage])

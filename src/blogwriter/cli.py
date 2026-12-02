@@ -17,6 +17,8 @@ blogwriter post show    one post: its stages, steps and model calls, its cost ag
 blogwriter post trace   each attempt at each stage: its worker, time, steps, calls, cost, how it
                         ended (--calls: every model call, with its prompt version)
 blogwriter post budget  give a post its own cost cap (`default`: back to POST_BUDGET_USD)
+blogwriter post export  write posts out as sample posts: the post, its pictures, its scorecard
+                        against the spec's targets, and an index (--to DIR, default samples)
 blogwriter post brief   a post's research brief: keywords, questions, top articles, facts
 blogwriter post outline a post's outline, each fact with its source and quote (--yaml: to edit)
 blogwriter post draft   a post's draft: words, citations, gaps, issues, its checks, its rounds of
@@ -41,6 +43,8 @@ blogwriter replan       send the outline back to the planner with a note (--note
 blogwriter serve        the review page: posts, outlines, drafts sentence by sentence with their
                         sources, pictures to pick, edits checked again, approvals (127.0.0.1:8095)
 blogwriter costs        this month's spend against its cap: by post and by agent
+blogwriter demo         drive one post from its topic to a WordPress draft, a line a stage, the
+                        person approving on the review page in between (--out FILE: the lines)
 blogwriter retry        queue a failed post again, at the stage it failed
 blogwriter cancel       stop a post
 blogwriter worker       run the stages that are built (--drain: stop once nothing is runnable,
@@ -65,6 +69,7 @@ import getpass
 import json
 import logging
 import os
+import signal
 import sys
 import time
 from collections import Counter
@@ -83,6 +88,7 @@ from blogwriter import (
     costs,
     crypto,
     db,
+    demo,
     evals,
     factcheck,
     gate,
@@ -92,6 +98,7 @@ from blogwriter import (
     outline,
     pipeline,
     publisher,
+    report,
     review,
     scorecard,
     search,
@@ -159,6 +166,9 @@ def main() -> None:
     traced = actions.add_parser("trace", help="each attempt at each stage, its calls and cost")
     traced.add_argument("post_id", type=int)
     traced.add_argument("--calls", action="store_true", help="every model call")
+    exported = actions.add_parser("export", help="write posts out with their scorecards")
+    exported.add_argument("post_ids", type=int, nargs="+", metavar="post_id")
+    exported.add_argument("--to", type=Path, default=Path("samples"), help="default: samples")
     capped = actions.add_parser("budget", help="give a post its own cost cap")
     capped.add_argument("post_id", type=int)
     capped.add_argument("usd", help="the cap in US dollars, or `default` for POST_BUDGET_USD")
@@ -224,6 +234,13 @@ def main() -> None:
     replanning.add_argument("post_id", type=int)
     replanning.add_argument("--note", required=True, help="what to change, in a sentence or two")
     commands.add_parser("costs", help="this month's spend against its cap")
+    demoing = commands.add_parser("demo", help="drive one post from its topic to a WordPress draft")
+    demoing.add_argument("--brand", help="the brand's slug, for a new post")
+    demoing.add_argument("--topic", help="a new post's topic")
+    demoing.add_argument("--lang", choices=["en", "hinglish"], default="en")
+    demoing.add_argument("--words", type=int, default=1500)
+    demoing.add_argument("--post", type=int, help="follow this post instead of a new one")
+    demoing.add_argument("--out", type=Path, help="write the lines to this Markdown file too")
     serving = commands.add_parser("serve", help="the review page")
     serving.add_argument("--host", default="127.0.0.1", help="default 127.0.0.1: this computer")
     serving.add_argument("--port", type=int, help="default 8095")
@@ -296,6 +313,7 @@ def main() -> None:
         "replan": _replan,
         "serve": _serve,
         "costs": _costs,
+        "demo": _demo,
         "retry": _retry,
         "cancel": _cancel,
         "worker": _worker,
@@ -308,6 +326,8 @@ def main() -> None:
         sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)
+    except asyncio.CancelledError:  # SIGTERM (the worker)
+        sys.exit(143)
 
 
 async def _migrate(settings: Settings, args: argparse.Namespace) -> int:
@@ -604,6 +624,12 @@ async def _post(settings: Settings, args: argparse.Namespace) -> int:
             return await _publish(conn, args.post_id, again=args.again)
         elif args.action == "wordpress":
             return await _on_site(conn, settings, args.post_id, clean=args.clean)
+        elif args.action == "export":
+            made = [await report.export(conn, settings, n, args.to) for n in args.post_ids]
+            (args.to / "README.md").write_text(report.index(made, settings))
+            for m in made:
+                print(f"post {m.post_id}: {args.to / m.folder}/ (post.md, scorecard.md)")
+            print(f"index: {args.to / 'README.md'}")
         elif args.action == "trace":
             return await _trace(conn, settings, args.post_id, every=args.calls)
         elif args.action == "budget":
@@ -804,13 +830,13 @@ def _print_draft(post_id: int, checked: pipeline.Checked) -> None:
             print(f"fixed {p.key}: {repair}")
     for note in d.notes:
         print(f"note  {note}")
-    print(f"\nfact check: {_fact_line(fc)}")
+    print(f"\nfact check: {report.fact_line(fc)}")
     for note in fc.notes:
         print(f"note  {note}")
-    print(f"claim check: {_claim_line(cc)}")
+    print(f"claim check: {report.claim_line(cc)}")
     for note in cc.notes:
         print(f"note  {note}")
-    print(f"pictures: {_pictures_line(checked.pictures)}")
+    print(f"pictures: {report.pictures_line(checked.pictures)}")
     print()
     for r in checked.rounds:
         did = ""
@@ -840,42 +866,6 @@ def _print_draft(post_id: int, checked: pipeline.Checked) -> None:
         f" blogwriter post factcheck {post_id}; each risky sentence: blogwriter post claims"
         f" {post_id}; the pictures, to pick from: blogwriter post images {post_id}"
     )
-
-
-def _pictures_line(made: images.Pictures | None) -> str:
-    if made is None:
-        return "none (drafted before images were built)"
-    with_image = sum(p.image is not None for p in made.pictures)
-    options = sum(len(p.options) for p in made.pictures)
-    return (
-        f"{with_image} of {len(made.pictures)} have an image ({options} options) by"
-        f" {made.model}{' (placeholders)' if made.placeholder else ''}, ${made.cost_usd:.3f}"
-    )
-
-
-def _fact_line(fc: factcheck.Report) -> str:
-    n = fc.counts()
-    facts = len(fc.facts)
-    support = f"{fc.support:.0%}" if fc.support is not None else "-"
-    return (
-        f"{facts} factual sentences, {n.get('supported', 0)} supported ({support}; the spec's"
-        f" target 95%), {n.get('partly', 0)} partly, {n.get('unsupported', 0)} not supported,"
-        f" {n.get('unchecked', 0)} unchecked; {n.get('not_a_fact', 0)} not facts,"
-        f" {n.get('gap', 0)} gaps; {sum(c.miscited for c in fc.checks)} miscited,"
-        f" {sum(c.uncited for c in fc.checks)} uncited; by {', '.join(fc.models) or '-'}"
-        + ("" if fc.independent else " (not independent of the writer)")
-    )
-
-
-def _claim_line(cc: claimcheck.Report) -> str:
-    by_model = sum("model" in f.by for f in cc.risky)
-    by_rules = sum("rules" in f.by for f in cc.risky)
-    return (
-        f"{len(cc.risky)} of {cc.sentences} sentences risky ({by_model} by the checker,"
-        f" {by_rules} by the claim rules); {cc.unchecked} unchecked; by"
-        f" {', '.join(cc.models) or '-'}" + ("" if cc.independent else " (not independent of the"
-                                             " writer)")
-    )  # fmt: skip
 
 
 async def _score(conn: psycopg.AsyncConnection, post_id: int) -> int:
@@ -1061,7 +1051,7 @@ async def _claims(conn: psycopg.AsyncConnection, post_id: int) -> int:
             print(f"       safer: {f.rewrite}")
         for note in f.notes:
             print(f"       code: {note}")
-    print(f"\n{_claim_line(cc)}")
+    print(f"\n{report.claim_line(cc)}")
     for note in cc.notes:
         print(f"note  {note}")
     return 0
@@ -1107,7 +1097,7 @@ async def _factcheck(
             print(f"         missing: {c.missing}")
         for note in c.notes:
             print(f"         code: {note}")
-    print(f"\n{_fact_line(fc)}")
+    print(f"\n{report.fact_line(fc)}")
     for note in fc.notes:
         print(f"note  {note}")
     return 0
@@ -1267,6 +1257,23 @@ def _call_line(c: trace.Call) -> str:
     )
 
 
+async def _demo(settings: Settings, args: argparse.Namespace) -> int:
+    from blogwriter import app  # for its port: the page's modules load only for it
+
+    if (args.post is None) == (args.topic is None) or (args.topic and not args.brand):
+        raise ValueError("give --post N, or --brand and --topic for a new post")
+    async with await db.connect(settings.database_url) as conn:
+        post_id = args.post
+        if post_id is None:
+            post_id = await jobs.create(
+                conn, brand=args.brand, topic=args.topic, language=args.lang,
+                target_words=args.words,
+            )  # fmt: skip
+        page = f"http://127.0.0.1:{app.PORT}"
+        post = await demo.drive(conn, settings, post_id, page=page, out=args.out)
+    return 0 if post.state == "done" else 1
+
+
 async def _costs(settings: Settings, args: argparse.Namespace) -> int:
     async with await db.connect(settings.database_url) as conn:
         m = await trace.month(conn, settings)
@@ -1372,8 +1379,18 @@ async def _cancel(settings: Settings, args: argparse.Namespace) -> int:
 
 async def _worker(settings: Settings, args: argparse.Namespace) -> int:
     runners = {s: pipeline.RUNNERS[s] for s in args.stages or pipeline.RUNNERS}
-    print(f"running {', '.join(runners)}; Ctrl-C hands running posts back")
-    await worker.run(settings, runners, concurrency=args.concurrency, drain=args.drain)
+    print(f"running {', '.join(runners)}; Ctrl-C or SIGTERM hands running posts back")
+    # SIGTERM is how Docker, systemd and `kill` stop a process: hand the posts back as Ctrl-C
+    # does, so another worker takes them at once instead of after their leases run out. (A
+    # background job of a script ignores Ctrl-C altogether.)
+    me = asyncio.current_task()
+    assert me is not None
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, me.cancel)
+    try:
+        await worker.run(settings, runners, concurrency=args.concurrency, drain=args.drain)
+    except asyncio.CancelledError:
+        print("stopped; running posts handed back", file=sys.stderr)
+        raise
     return 0
 
 
@@ -1682,6 +1699,11 @@ def _eval_spotcheck(files: list[Path]) -> int:
     return 1 if problems else 0
 
 
+def _mins(stage: dict) -> float:
+    """A stage's machine minutes (its attempts); a run saved before Topic 14, first start to end."""
+    return stage.get("machine_minutes", stage["minutes"])
+
+
 def _print_topics_run(run: dict, settings: Settings) -> None:
     s = run["summary"]
     states = ", ".join(f"{n} {state}" for state, n in s["states"].items())
@@ -1711,8 +1733,9 @@ def _print_topics_run(run: dict, settings: Settings) -> None:
     )
     print("  checks: " + ", ".join(f"{c} {v}" for c, v in r["checks"].items()))
     print(
-        f"  time: {r['minutes_median']} min a brief (median), {r['model_minutes_median']} min of"
-        f" it model time; {r['calls']} calls, {r['failed_calls']} failed,"
+        f"  time: {r['machine_minutes_median']} min of machine time a brief (median; first start"
+        f" to end {r['minutes_median']}), {r['model_minutes_median']} min of model time;"
+        f" {r['calls']} calls, {r['failed_calls']} failed,"
         f" {r['cache_hits']} cache hits; {r['tokens_in']:,} tokens in, {r['tokens_out']:,} out"
     )
     for lang in ("en", "hinglish"):
@@ -1731,8 +1754,9 @@ def _print_topics_run(run: dict, settings: Settings) -> None:
         )
         print("  checks: " + ", ".join(f"{c} {v}" for c, v in o["checks"].items()))
         print(
-            f"  time: {o['minutes_median']} min an outline (median), {o['model_minutes_median']}"
-            f" min of it model time; {o['calls']} calls, {o['failed_calls']} failed;"
+            f"  time: {o['machine_minutes_median']} min of machine time an outline (median; first"
+            f" start to end {o['minutes_median']}), {o['model_minutes_median']} min of model"
+            f" time; {o['calls']} calls, {o['failed_calls']} failed;"
             f" {o['tokens_in']:,} tokens in, {o['tokens_out']:,} out"
         )
     d = s["draft"]
@@ -1759,8 +1783,9 @@ def _print_topics_run(run: dict, settings: Settings) -> None:
             f" {cc['passed']} of {d['drafts']} drafts pass"
         )
         print(
-            f"  time: {d['minutes_median']} min a draft (median), {d['model_minutes_median']}"
-            f" min of it model time; {d['calls']} calls, {d['failed_calls']} failed;"
+            f"  time: {d['machine_minutes_median']} min of machine time a draft (median; first"
+            f" start to end {d['minutes_median']}), {d['model_minutes_median']} min of model"
+            f" time; {d['calls']} calls, {d['failed_calls']} failed;"
             f" {d['tokens_in']:,} tokens in, {d['tokens_out']:,} out"
         )
     c = s["score"]
@@ -1782,20 +1807,20 @@ def _print_topics_run(run: dict, settings: Settings) -> None:
             failed = [c for c, ok in b["checks"].items() if not ok]
             print(
                 f"  {item['id']:<16} {b['passed']}/{len(b['checks'])}"
-                f" {b['sources']} sources, {b['facts']} facts, {b['minutes']} min"
+                f" {b['sources']} sources, {b['facts']} facts, {_mins(b)} min"
                 + (f"; fails {', '.join(failed)}" if failed else "")
             )
             if (o := item.get("outline")) is not None:
                 failed = [c for c, ok in o["checks"].items() if not ok]
                 print(
-                    f"  {'':<16} outline {o['passed']}/{len(o['checks'])}, {o['minutes']} min"
+                    f"  {'':<16} outline {o['passed']}/{len(o['checks'])}, {_mins(o)} min"
                     + (f"; fails {', '.join(failed)}" if failed else "")
                 )
             if (d := item.get("draft")) is not None:
                 failed = [c for c, ok in d["checks"].items() if not ok]
                 print(
                     f"  {'':<16} draft {d['passed']}/{len(d['checks'])}, {d['words']} of"
-                    f" {d['target']} words, {d['gaps']} gaps, {d['minutes']} min;"
+                    f" {d['target']} words, {d['gaps']} gaps, {_mins(d)} min;"
                     f" {d['fact_check']['support']} supported"
                     + (f"; fails {', '.join(failed)}" if failed else "")
                 )

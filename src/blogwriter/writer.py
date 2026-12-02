@@ -48,6 +48,11 @@ COPIED_WORDS = 8  # words in a row from a brand sample: copied, not written in i
 QUOTE_COPIED_WORDS = 12
 TOKENS_PER_WORD = 2.0  # max_tokens for a part: room for its share and some over (Hinglish
 TOKEN_ROOM = 100  # takes more tokens a word than English)
+# How the gateway sizes a request against a model's context window before sending it
+# (llm_gateway limits/tokens.py): about 4 characters a token, 4 tokens around each message,
+# plus max_tokens. Over the window, it refuses the request.
+CHARS_PER_TOKEN = 4
+TOKENS_PER_MESSAGE = 4
 # Prose at temperature 0 from a small model loops and repeats. 0.7 reads better; the seed keeps
 # a call reproducible, so the gateway still caches it, and a rerun of the same prompt (after a
 # crash before the step was saved) gets the same text.
@@ -171,6 +176,31 @@ async def write(ctx: jobs.StageContext) -> Draft:
     return assemble(made, written, research, profile)
 
 
+def max_tokens(part: Part) -> int:
+    return max(200, int(part.target * TOKENS_PER_WORD) + TOKEN_ROOM)
+
+
+def tokens(sent: list) -> int:
+    """SENT's size as the gateway reckons it, before max_tokens."""
+    chars = sum(len(m["content"]) for m in sent)
+    return -(-chars // CHARS_PER_TOKEN) + TOKENS_PER_MESSAGE * len(sent)
+
+
+def fitting(base: list, notes: Sequence[str], part: Part, window: int) -> list[str]:
+    """As many of NOTES, in order, as fit in WINDOW tokens with BASE (the part's first call and
+    its text now) and the part's max_tokens; one at least. The rest wait for the next round, or
+    the person: a part with many failing sentences on a 4,096-token model can't take a note for
+    each (a 1,200-word post's section with 15 notes came to about 4,800)."""
+    kept: list[str] = []
+    for note in notes:
+        asked = "\n".join(f"- {n}" for n in [*kept, note])
+        ask = {"role": "user", "content": REWRITE.format(notes=asked, target=part.target)}
+        if kept and tokens([*base, ask]) + max_tokens(part) > window:
+            break
+        kept.append(note)
+    return kept
+
+
 async def _ask(
     ctx: jobs.StageContext,
     sent: list,
@@ -184,7 +214,7 @@ async def _ask(
         role="writer",
         prompt=prompt,
         version=version or WRITE_VERSION,
-        max_tokens=max(200, int(part.target * TOKENS_PER_WORD) + TOKEN_ROOM),
+        max_tokens=max_tokens(part),
         temperature=TEMPERATURE,
         seed=seed,
     )
@@ -387,18 +417,20 @@ async def rewrite(
 ) -> Draft:
     """DRAFT with each part named in NOTES (part key -> what the checkers found, a line per
     sentence) written again; a step per part and ROUND. The model sees the part's first call,
-    the text it has now as its own answer, and the notes."""
+    the text it has now as its own answer, and the notes: as many as fit the writer's context
+    window (`fitting`)."""
     todo = {p.key: p for p in parts(made)}
     gate = asyncio.Semaphore(ctx.settings.writer_calls_at_once)
 
     async def one(old: Written) -> Written:
         part = todo[old.key]
-        asked = "\n".join(f"- {n}" for n in notes[old.key])
-        sent = [
+        base = [
             *messages(part, made, research, profile),
             {"role": "assistant", "content": old.text},
-            {"role": "user", "content": REWRITE.format(notes=asked, target=part.target)},
         ]
+        told = fitting(base, notes[old.key], part, ctx.settings.writer_context_tokens)
+        asked = "\n".join(f"- {n}" for n in told)
+        sent = [*base, {"role": "user", "content": REWRITE.format(notes=asked, target=part.target)}]
         async with gate:
             reply = await ctx.step(
                 f"rewrite:{round}:{old.key}",
@@ -409,7 +441,9 @@ async def rewrite(
             )
         new = build(part, reply["reply"], reply["finish"], research)
         failed = len(notes[old.key])
-        note = f"written again in round {round} for {failed} sentences the checkers failed"
+        note = f"written again in round {round} for {failed} sentences the checkers failed" + (
+            f" ({len(told)} of their notes fit the model's context)" if len(told) < failed else ""
+        )
         return new.model_copy(
             update={
                 "asked_again": old.asked_again,

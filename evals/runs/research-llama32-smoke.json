@@ -1,0 +1,1043 @@
+{
+  "name": "research-llama32-smoke",
+  "set": "topics",
+  "made": "2026-12-02T19:54:51+00:00",
+  "run_created": "2026-11-25T13:19:20+00:00",
+  "base": null,
+  "brand": "nisargsattva",
+  "testset_sha256": "660aa98088b2b3eb1c71ef3abb9dcbe448a61225e3dfdc1f5341344dd4cbeda0",
+  "settings": {
+    "models": {
+      "judge": "pro",
+      "writer": "pro",
+      "checker": "pro",
+      "planner": "standard",
+      "research": "standard"
+    },
+    "search_provider": "searxng"
+  },
+  "models": {
+    "checker": [
+      "llama3.2"
+    ],
+    "judge": [
+      "llama3.2"
+    ],
+    "planner": [
+      "llama3.2"
+    ],
+    "research": [
+      "llama3.2"
+    ],
+    "writer": [
+      "llama3.2"
+    ]
+  },
+  "versions": {
+    "claimcheck": [
+      "1"
+    ],
+    "factcheck": [
+      "2"
+    ],
+    "outline": [
+      "1"
+    ],
+    "pictures": [
+      "1"
+    ],
+    "research-angle": [
+      "1"
+    ],
+    "research-coverage": [
+      "1"
+    ],
+    "research-facts": [
+      "2"
+    ],
+    "research-plan": [
+      "2"
+    ],
+    "rewrite": [
+      "1"
+    ],
+    "voice-match": [
+      "2"
+    ],
+    "write": [
+      "2"
+    ]
+  },
+  "items": [
+    {
+      "id": "en-diabetes",
+      "language": "en",
+      "tags": [
+        "medical"
+      ],
+      "post_id": 5,
+      "profile_version": 2,
+      "stage": "approve_final",
+      "state": "waiting",
+      "error": null,
+      "research": {
+        "keywords": 10,
+        "keywords_from_search_box": 10,
+        "questions": 10,
+        "questions_risky": 1,
+        "questions_answered": 1,
+        "top_articles_read": 5,
+        "sources": 7,
+        "sources_tier1": 4,
+        "facts": 17,
+        "quote_problems": [],
+        "checks": {
+          "keywords": true,
+          "questions": true,
+          "top_articles": true,
+          "sources": false,
+          "trusted": true,
+          "quotes": true,
+          "answered": false,
+          "angle": true
+        },
+        "passed": 6,
+        "sources_urls": [
+          "https://www.tourism.rajasthan.gov.in/content/dam/agriculture/Rajasthan%20Agricultural%20Competitiveness%20Project/Disclosure_of_Reports/Borrower_Completion_Report_BCR/Agribusiness/RACP_ABPF_Tech%20DPR_Barley%20Sattu.pdf",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC10149725/",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC9206992/",
+          "https://ccrhindia.ayush.gov.in/sites/default/files/site/default/files/news/11Compendium0c3fc504-fd77-45ab-9148-2407a787276c.pdf",
+          "https://adyaorganics.com/blogs/articles/sattu-for-diabetes-low-glycemic-index-benefits",
+          "https://www.muditam.com/blogs/diabetes-care/is-sattu-good-for-diabetes",
+          "https://diabetestelecare.com/10-surprising-sattu-benefits-for-diabetes-management/"
+        ],
+        "minutes": 10322.2,
+        "machine_minutes": 4.8,
+        "model_minutes": 4.7,
+        "calls": 10,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 8240,
+        "tokens_out": 1969,
+        "cost_usd": 0.000612,
+        "from_base": false
+      },
+      "outline": {
+        "made_by": "model",
+        "sections": 4,
+        "subsections": 0,
+        "faq": 1,
+        "pictures": 3,
+        "facts_cited": 16,
+        "facts": 17,
+        "sources_cited": 6,
+        "repairs": [
+          "dropped the headings for parts code adds (the intro, the FAQ, the closing): Conclusion",
+          "the title lacked the main keyword: an alternative that has it is first",
+          "read 16 fact lines the model copied whole as their ids"
+        ],
+        "errors": [],
+        "flagged": [
+          "alternative 1: disease claim ('good for' with 'diabetes'): 'Is Sattu Good for People with Diabetes?'",
+          "meta description: disease claim ('manage' with 'diabetes'): 'Discover the nutritional benefits of sattu for people with diabetes. Learn how s'",
+          "meta description: health claim ('help' with 'energy'): 'Discover the nutritional benefits of sattu for people with diabetes. Learn how s'",
+          "section 2: nutrition claim ('is rich'): 'Sattu is rich in minerals, fiber, and protein, making it a nutritious addition t'"
+        ],
+        "notes": 11,
+        "checks": {
+          "titles": true,
+          "keyword_title": true,
+          "keyword_heading": false,
+          "meta": true,
+          "sections": true,
+          "cited": false,
+          "faq": false,
+          "pictures": true,
+          "wording": false,
+          "sources": true
+        },
+        "passed": 6,
+        "title": "Benefits of Sattu for Diabetes",
+        "minutes": 2.0,
+        "machine_minutes": 2.0,
+        "model_minutes": 2.0,
+        "calls": 1,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 1098,
+        "tokens_out": 1020,
+        "cost_usd": 0.000127
+      },
+      "draft": {
+        "outline_by": "model",
+        "words": 425,
+        "target": 1200,
+        "ratio": 0.354,
+        "parts": 7,
+        "asked_again": 3,
+        "planned_facts": 16,
+        "facts_cited": 15,
+        "sources_cited": 6,
+        "gaps": 9,
+        "issues": {
+          "claim": 5,
+          "copied": 2,
+          "gap": 9
+        },
+        "repairs": 12,
+        "checks": {
+          "length": false,
+          "cited": true,
+          "ids": false,
+          "links": true,
+          "numbers": true,
+          "figures": true,
+          "keyword_first": false,
+          "paragraphs": false,
+          "wording": false,
+          "script": true,
+          "copied": false
+        },
+        "passed": 5,
+        "fact_check": {
+          "support": 0.5,
+          "facts": 26,
+          "verdicts": {
+            "gap": 5,
+            "not_a_fact": 2,
+            "partly": 7,
+            "supported": 13,
+            "unsupported": 6
+          },
+          "failing": 13,
+          "miscited": 3,
+          "uncited": 0,
+          "changed_by_code": 5,
+          "independent": false
+        },
+        "claim_check": {
+          "risky": 12,
+          "rules": {
+            "disease": 1,
+            "disease-risk": 6,
+            "health": 4,
+            "nutrition": 1
+          },
+          "by_model": 10,
+          "by_rules": 4,
+          "unchecked": 0,
+          "independent": false,
+          "rounds": 2,
+          "parts_rewritten": 14,
+          "rewrites_kept_back": 0,
+          "first_draft_problems": 63,
+          "problems_left": 19,
+          "passed": false
+        },
+        "pictures": {
+          "pictures": 4,
+          "with_image": 4,
+          "options": 4,
+          "asked": 4,
+          "words_fell_back": 1,
+          "cost_usd": 0.0,
+          "placeholder": true,
+          "checks": {
+            "cover": true,
+            "pictures": true,
+            "options": true,
+            "alt": true,
+            "captions": true,
+            "file_names": true,
+            "words": false,
+            "budget": true,
+            "provider": false
+          },
+          "passed": 7
+        },
+        "minutes": 83.1,
+        "machine_minutes": 31.8,
+        "model_minutes": 33.5,
+        "calls": 71,
+        "failed_calls": 1,
+        "cache_hits": 0,
+        "tokens_in": 65083,
+        "tokens_out": 15694,
+        "cost_usd": 0.004845
+      },
+      "score": {
+        "seo": 0.364,
+        "checks": {
+          "keyword_title": true,
+          "keyword_first": false,
+          "keyword_heading": false,
+          "keywords": false,
+          "length": false,
+          "readability": true,
+          "meta": false,
+          "slug": true,
+          "links_out": true,
+          "links_in": false,
+          "images": false
+        },
+        "voice": 2,
+        "voice_independent": false,
+        "claim_safety": false,
+        "reading_grade": 8.0,
+        "sentence_words": 12.9,
+        "links_internal": 1,
+        "links_external": 39,
+        "sites": 5,
+        "must_fixes": 32,
+        "fixes": 44,
+        "minutes": 1.0,
+        "machine_minutes": 1.0,
+        "model_minutes": 1.0,
+        "calls": 1,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 1761,
+        "tokens_out": 289,
+        "cost_usd": 0.000123
+      },
+      "production": {
+        "cost_usd": 0.005707,
+        "unpriced_calls": 0,
+        "machine_minutes": 39.6,
+        "attempts": 5,
+        "attempts_lost": 0,
+        "whole": true
+      }
+    },
+    {
+      "id": "hi-summer",
+      "language": "hinglish",
+      "tags": [
+        "recipe",
+        "nutrition",
+        "seasonal"
+      ],
+      "post_id": 6,
+      "profile_version": 2,
+      "stage": "approve_final",
+      "state": "waiting",
+      "error": null,
+      "research": {
+        "keywords": 10,
+        "keywords_from_search_box": 10,
+        "questions": 10,
+        "questions_risky": 0,
+        "questions_answered": 5,
+        "top_articles_read": 4,
+        "sources": 5,
+        "sources_tier1": 3,
+        "facts": 17,
+        "quote_problems": [],
+        "checks": {
+          "keywords": true,
+          "questions": true,
+          "top_articles": true,
+          "sources": false,
+          "trusted": true,
+          "quotes": true,
+          "answered": true,
+          "angle": true
+        },
+        "passed": 7,
+        "sources_urls": [
+          "https://or.niscpr.res.in/index.php/IJTK/article/download/16105/5099",
+          "https://fssai.gov.in/docs/food-law/notice-comment/Ayurveda%20Aahara%20Compendium.pdf",
+          "http://ir.cftri.res.in/id/eprint/17518/",
+          "https://www.jansatta.com/lifestyle/sattu-lassi-recipe-in-hindi-garmi-mein-thandak-dene-wali-refreshing-drink/4477749/",
+          "https://hindi.pardaphash.com/sattu-in-summer-the-summer-superfood-sattu-keeps-the-body-cool-and-provides-relief-from-digestive-issues-and-constipation/"
+        ],
+        "minutes": 10415.1,
+        "machine_minutes": 7.3,
+        "model_minutes": 7.2,
+        "calls": 12,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 11077,
+        "tokens_out": 3244,
+        "cost_usd": 0.000858,
+        "from_base": false
+      },
+      "outline": {
+        "made_by": "model",
+        "sections": 5,
+        "subsections": 0,
+        "faq": 4,
+        "pictures": 3,
+        "facts_cited": 17,
+        "facts": 17,
+        "sources_cited": 5,
+        "repairs": [
+          "left out of the FAQ: q8; no fact the brief tags to them shares a word with the question",
+          "dropped 1 picture ideas: after a section that isn't there or has one, or past 4"
+        ],
+        "errors": [],
+        "flagged": [
+          "intro: health claim ('aid' with 'weight'): 'This article explores the benefits of sattu for hot summer days, including its n'"
+        ],
+        "notes": 5,
+        "checks": {
+          "titles": true,
+          "keyword_title": true,
+          "keyword_heading": false,
+          "meta": true,
+          "sections": true,
+          "cited": true,
+          "faq": true,
+          "pictures": true,
+          "wording": false,
+          "sources": true
+        },
+        "passed": 8,
+        "title": "Garmi Mein Sattu: Fayde Aur 5 Recipes",
+        "minutes": 1.4,
+        "machine_minutes": 1.4,
+        "model_minutes": 1.4,
+        "calls": 1,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 1086,
+        "tokens_out": 735,
+        "cost_usd": 0.000109
+      },
+      "draft": {
+        "outline_by": "model",
+        "words": 865,
+        "target": 1500,
+        "ratio": 0.577,
+        "parts": 11,
+        "asked_again": 4,
+        "planned_facts": 17,
+        "facts_cited": 11,
+        "sources_cited": 5,
+        "gaps": 2,
+        "issues": {
+          "claim": 4,
+          "copied": 1,
+          "gap": 2,
+          "number": 3,
+          "script": 4
+        },
+        "repairs": 20,
+        "checks": {
+          "length": false,
+          "cited": true,
+          "ids": true,
+          "links": true,
+          "numbers": false,
+          "figures": true,
+          "keyword_first": false,
+          "paragraphs": false,
+          "wording": false,
+          "script": false,
+          "copied": false
+        },
+        "passed": 4,
+        "fact_check": {
+          "support": 0.491,
+          "facts": 55,
+          "verdicts": {
+            "gap": 2,
+            "not_a_fact": 3,
+            "partly": 10,
+            "supported": 27,
+            "unchecked": 7,
+            "unsupported": 11
+          },
+          "failing": 28,
+          "miscited": 1,
+          "uncited": 1,
+          "changed_by_code": 3,
+          "independent": false
+        },
+        "claim_check": {
+          "risky": 8,
+          "rules": {
+            "conditional": 1,
+            "disease": 1,
+            "disease-risk": 2,
+            "health": 3,
+            "nutrition": 1
+          },
+          "by_model": 7,
+          "by_rules": 4,
+          "unchecked": 0,
+          "independent": false,
+          "rounds": 2,
+          "parts_rewritten": 21,
+          "rewrites_kept_back": 6,
+          "first_draft_problems": 59,
+          "problems_left": 31,
+          "passed": false
+        },
+        "pictures": {
+          "pictures": 4,
+          "with_image": 4,
+          "options": 4,
+          "asked": 4,
+          "words_fell_back": 0,
+          "cost_usd": 0.0,
+          "placeholder": true,
+          "checks": {
+            "cover": true,
+            "pictures": true,
+            "options": true,
+            "alt": true,
+            "captions": true,
+            "file_names": true,
+            "words": true,
+            "budget": true,
+            "provider": false
+          },
+          "passed": 8
+        },
+        "minutes": 49.5,
+        "machine_minutes": 49.0,
+        "model_minutes": 48.4,
+        "calls": 101,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 99905,
+        "tokens_out": 24952,
+        "cost_usd": 0.007497
+      },
+      "score": {
+        "seo": 0.455,
+        "checks": {
+          "keyword_title": true,
+          "keyword_first": false,
+          "keyword_heading": false,
+          "keywords": false,
+          "length": false,
+          "readability": true,
+          "meta": true,
+          "slug": true,
+          "links_out": true,
+          "links_in": false,
+          "images": false
+        },
+        "voice": 2,
+        "voice_independent": false,
+        "claim_safety": false,
+        "reading_grade": null,
+        "sentence_words": 13.1,
+        "links_internal": 1,
+        "links_external": 63,
+        "sites": 5,
+        "must_fixes": 35,
+        "fixes": 46,
+        "minutes": 1.1,
+        "machine_minutes": 1.1,
+        "model_minutes": 1.1,
+        "calls": 1,
+        "failed_calls": 0,
+        "cache_hits": 0,
+        "tokens_in": 2436,
+        "tokens_out": 249,
+        "cost_usd": 0.000161
+      },
+      "production": {
+        "cost_usd": 0.008625,
+        "unpriced_calls": 0,
+        "machine_minutes": 58.9,
+        "attempts": 6,
+        "attempts_lost": 0,
+        "whole": true
+      }
+    }
+  ],
+  "summary": {
+    "items": 2,
+    "states": {
+      "waiting": 2
+    },
+    "research": {
+      "briefs": 2,
+      "checklist": 0.812,
+      "checks": {
+        "keywords": 1.0,
+        "questions": 1.0,
+        "top_articles": 1.0,
+        "sources": 0.0,
+        "trusted": 1.0,
+        "quotes": 1.0,
+        "answered": 0.5,
+        "angle": 1.0
+      },
+      "sources": 6.0,
+      "tier1_share": 0.583,
+      "facts": 17.0,
+      "questions_answered_share": 0.3,
+      "quote_problems": 0,
+      "minutes_median": 10368.7,
+      "machine_minutes_median": 6.0,
+      "model_minutes_median": 6.0,
+      "calls": 22,
+      "failed_calls": 0,
+      "cache_hits": 0,
+      "tokens_in": 19317,
+      "tokens_out": 5213,
+      "by_language": {
+        "en": {
+          "briefs": 1,
+          "checklist": 0.75,
+          "checks": {
+            "keywords": 1.0,
+            "questions": 1.0,
+            "top_articles": 1.0,
+            "sources": 0.0,
+            "trusted": 1.0,
+            "quotes": 1.0,
+            "answered": 0.0,
+            "angle": 1.0
+          },
+          "sources": 7.0,
+          "tier1_share": 0.571,
+          "facts": 17.0,
+          "questions_answered_share": 0.1,
+          "quote_problems": 0,
+          "minutes_median": 10322.2,
+          "machine_minutes_median": 4.8,
+          "model_minutes_median": 4.7,
+          "calls": 10,
+          "failed_calls": 0,
+          "cache_hits": 0,
+          "tokens_in": 8240,
+          "tokens_out": 1969
+        },
+        "hinglish": {
+          "briefs": 1,
+          "checklist": 0.875,
+          "checks": {
+            "keywords": 1.0,
+            "questions": 1.0,
+            "top_articles": 1.0,
+            "sources": 0.0,
+            "trusted": 1.0,
+            "quotes": 1.0,
+            "answered": 1.0,
+            "angle": 1.0
+          },
+          "sources": 5.0,
+          "tier1_share": 0.6,
+          "facts": 17.0,
+          "questions_answered_share": 0.5,
+          "quote_problems": 0,
+          "minutes_median": 10415.1,
+          "machine_minutes_median": 7.3,
+          "model_minutes_median": 7.2,
+          "calls": 12,
+          "failed_calls": 0,
+          "cache_hits": 0,
+          "tokens_in": 11077,
+          "tokens_out": 3244
+        }
+      }
+    },
+    "outline": {
+      "outlines": 2,
+      "checklist": 0.7,
+      "checks": {
+        "titles": 1.0,
+        "keyword_title": 1.0,
+        "keyword_heading": 0.0,
+        "meta": 1.0,
+        "sections": 1.0,
+        "cited": 0.5,
+        "faq": 0.5,
+        "pictures": 1.0,
+        "wording": 0.0,
+        "sources": 1.0
+      },
+      "fallbacks": 0,
+      "with_repairs": 2,
+      "errors": 0,
+      "facts_cited_share": 0.971,
+      "minutes_median": 1.7,
+      "machine_minutes_median": 1.7,
+      "model_minutes_median": 1.7,
+      "calls": 2,
+      "failed_calls": 0,
+      "tokens_in": 2184,
+      "tokens_out": 1755,
+      "by_language": {
+        "en": {
+          "outlines": 1,
+          "checklist": 0.6,
+          "checks": {
+            "titles": 1.0,
+            "keyword_title": 1.0,
+            "keyword_heading": 0.0,
+            "meta": 1.0,
+            "sections": 1.0,
+            "cited": 0.0,
+            "faq": 0.0,
+            "pictures": 1.0,
+            "wording": 0.0,
+            "sources": 1.0
+          },
+          "fallbacks": 0,
+          "with_repairs": 1,
+          "errors": 0,
+          "facts_cited_share": 0.941,
+          "minutes_median": 2.0,
+          "machine_minutes_median": 2.0,
+          "model_minutes_median": 2.0,
+          "calls": 1,
+          "failed_calls": 0,
+          "tokens_in": 1098,
+          "tokens_out": 1020
+        },
+        "hinglish": {
+          "outlines": 1,
+          "checklist": 0.8,
+          "checks": {
+            "titles": 1.0,
+            "keyword_title": 1.0,
+            "keyword_heading": 0.0,
+            "meta": 1.0,
+            "sections": 1.0,
+            "cited": 1.0,
+            "faq": 1.0,
+            "pictures": 1.0,
+            "wording": 0.0,
+            "sources": 1.0
+          },
+          "fallbacks": 0,
+          "with_repairs": 1,
+          "errors": 0,
+          "facts_cited_share": 1.0,
+          "minutes_median": 1.4,
+          "machine_minutes_median": 1.4,
+          "model_minutes_median": 1.4,
+          "calls": 1,
+          "failed_calls": 0,
+          "tokens_in": 1086,
+          "tokens_out": 735
+        }
+      }
+    },
+    "draft": {
+      "drafts": 2,
+      "fact_check": {
+        "support": 0.494,
+        "facts": 81,
+        "failing": 41,
+        "miscited": 4,
+        "uncited": 1,
+        "changed_by_code": 8,
+        "independent": 0
+      },
+      "claim_check": {
+        "risky": 20,
+        "by_model": 17,
+        "by_rules": 8,
+        "unchecked": 0,
+        "parts_rewritten": 35,
+        "rewrites_kept_back": 6,
+        "first_draft_problems": 122,
+        "problems_left": 50,
+        "passed": 0
+      },
+      "pictures": {
+        "drafts": 2,
+        "checklist": 0.833,
+        "checks": {
+          "cover": 1.0,
+          "pictures": 1.0,
+          "options": 1.0,
+          "alt": 1.0,
+          "captions": 1.0,
+          "file_names": 1.0,
+          "words": 0.5,
+          "budget": 1.0,
+          "provider": 0.0
+        },
+        "with_image": 1.0,
+        "options": 1.0,
+        "words_fell_back": 1,
+        "cost_usd_median": 0.0,
+        "placeholder": 2
+      },
+      "checklist": 0.409,
+      "checks": {
+        "length": 0.0,
+        "cited": 1.0,
+        "ids": 0.5,
+        "links": 1.0,
+        "numbers": 0.5,
+        "figures": 1.0,
+        "keyword_first": 0.0,
+        "paragraphs": 0.0,
+        "wording": 0.0,
+        "script": 0.5,
+        "copied": 0.0
+      },
+      "length_ratio_median": 0.46549999999999997,
+      "facts_cited_share": 0.788,
+      "gaps": 11,
+      "issues": {
+        "claim": 9,
+        "copied": 3,
+        "gap": 11,
+        "number": 3,
+        "script": 4
+      },
+      "minutes_median": 66.3,
+      "machine_minutes_median": 40.4,
+      "model_minutes_median": 41.0,
+      "calls": 172,
+      "failed_calls": 1,
+      "tokens_in": 164988,
+      "tokens_out": 40646,
+      "by_language": {
+        "en": {
+          "drafts": 1,
+          "fact_check": {
+            "support": 0.5,
+            "facts": 26,
+            "failing": 13,
+            "miscited": 3,
+            "uncited": 0,
+            "changed_by_code": 5,
+            "independent": 0
+          },
+          "claim_check": {
+            "risky": 12,
+            "by_model": 10,
+            "by_rules": 4,
+            "unchecked": 0,
+            "parts_rewritten": 14,
+            "rewrites_kept_back": 0,
+            "first_draft_problems": 63,
+            "problems_left": 19,
+            "passed": 0
+          },
+          "pictures": {
+            "drafts": 1,
+            "checklist": 0.778,
+            "checks": {
+              "cover": 1.0,
+              "pictures": 1.0,
+              "options": 1.0,
+              "alt": 1.0,
+              "captions": 1.0,
+              "file_names": 1.0,
+              "words": 0.0,
+              "budget": 1.0,
+              "provider": 0.0
+            },
+            "with_image": 1.0,
+            "options": 1.0,
+            "words_fell_back": 1,
+            "cost_usd_median": 0.0,
+            "placeholder": 1
+          },
+          "checklist": 0.455,
+          "checks": {
+            "length": 0.0,
+            "cited": 1.0,
+            "ids": 0.0,
+            "links": 1.0,
+            "numbers": 1.0,
+            "figures": 1.0,
+            "keyword_first": 0.0,
+            "paragraphs": 0.0,
+            "wording": 0.0,
+            "script": 1.0,
+            "copied": 0.0
+          },
+          "length_ratio_median": 0.354,
+          "facts_cited_share": 0.938,
+          "gaps": 9,
+          "issues": {
+            "claim": 5,
+            "copied": 2,
+            "gap": 9
+          },
+          "minutes_median": 83.1,
+          "machine_minutes_median": 31.8,
+          "model_minutes_median": 33.5,
+          "calls": 71,
+          "failed_calls": 1,
+          "tokens_in": 65083,
+          "tokens_out": 15694
+        },
+        "hinglish": {
+          "drafts": 1,
+          "fact_check": {
+            "support": 0.491,
+            "facts": 55,
+            "failing": 28,
+            "miscited": 1,
+            "uncited": 1,
+            "changed_by_code": 3,
+            "independent": 0
+          },
+          "claim_check": {
+            "risky": 8,
+            "by_model": 7,
+            "by_rules": 4,
+            "unchecked": 0,
+            "parts_rewritten": 21,
+            "rewrites_kept_back": 6,
+            "first_draft_problems": 59,
+            "problems_left": 31,
+            "passed": 0
+          },
+          "pictures": {
+            "drafts": 1,
+            "checklist": 0.889,
+            "checks": {
+              "cover": 1.0,
+              "pictures": 1.0,
+              "options": 1.0,
+              "alt": 1.0,
+              "captions": 1.0,
+              "file_names": 1.0,
+              "words": 1.0,
+              "budget": 1.0,
+              "provider": 0.0
+            },
+            "with_image": 1.0,
+            "options": 1.0,
+            "words_fell_back": 0,
+            "cost_usd_median": 0.0,
+            "placeholder": 1
+          },
+          "checklist": 0.364,
+          "checks": {
+            "length": 0.0,
+            "cited": 1.0,
+            "ids": 1.0,
+            "links": 1.0,
+            "numbers": 0.0,
+            "figures": 1.0,
+            "keyword_first": 0.0,
+            "paragraphs": 0.0,
+            "wording": 0.0,
+            "script": 0.0,
+            "copied": 0.0
+          },
+          "length_ratio_median": 0.577,
+          "facts_cited_share": 0.647,
+          "gaps": 2,
+          "issues": {
+            "claim": 4,
+            "copied": 1,
+            "gap": 2,
+            "number": 3,
+            "script": 4
+          },
+          "minutes_median": 49.5,
+          "machine_minutes_median": 49.0,
+          "model_minutes_median": 48.4,
+          "calls": 101,
+          "failed_calls": 0,
+          "tokens_in": 99905,
+          "tokens_out": 24952
+        }
+      }
+    },
+    "production": {
+      "posts": 2,
+      "cost_usd_median": 0.007166,
+      "cost_usd_max": 0.008625,
+      "unpriced_calls": 0,
+      "machine_minutes_median": 49.2,
+      "machine_minutes_max": 58.9,
+      "under_10_minutes": 0.0,
+      "attempts_lost": 0
+    },
+    "score": {
+      "posts": 2,
+      "seo": 0.409,
+      "checks": {
+        "keyword_title": 1.0,
+        "keyword_first": 0.0,
+        "keyword_heading": 0.0,
+        "keywords": 0.0,
+        "length": 0.0,
+        "readability": 1.0,
+        "meta": 0.5,
+        "slug": 1.0,
+        "links_out": 1.0,
+        "links_in": 0.0,
+        "images": 0.0
+      },
+      "voice_mean": 2.0,
+      "voice_scored": 2,
+      "voice_independent": 0,
+      "claim_safety_passed": 0,
+      "must_fixes": 67,
+      "fixes": 90,
+      "minutes_median": 1.1,
+      "calls": 2,
+      "failed_calls": 0,
+      "tokens_in": 4197,
+      "tokens_out": 538,
+      "by_language": {
+        "en": {
+          "posts": 1,
+          "seo": 0.364,
+          "checks": {
+            "keyword_title": 1.0,
+            "keyword_first": 0.0,
+            "keyword_heading": 0.0,
+            "keywords": 0.0,
+            "length": 0.0,
+            "readability": 1.0,
+            "meta": 0.0,
+            "slug": 1.0,
+            "links_out": 1.0,
+            "links_in": 0.0,
+            "images": 0.0
+          },
+          "voice_mean": 2.0,
+          "voice_scored": 1,
+          "voice_independent": 0,
+          "claim_safety_passed": 0,
+          "must_fixes": 32,
+          "fixes": 44,
+          "minutes_median": 1.0,
+          "calls": 1,
+          "failed_calls": 0,
+          "tokens_in": 1761,
+          "tokens_out": 289
+        },
+        "hinglish": {
+          "posts": 1,
+          "seo": 0.455,
+          "checks": {
+            "keyword_title": 1.0,
+            "keyword_first": 0.0,
+            "keyword_heading": 0.0,
+            "keywords": 0.0,
+            "length": 0.0,
+            "readability": 1.0,
+            "meta": 1.0,
+            "slug": 1.0,
+            "links_out": 1.0,
+            "links_in": 0.0,
+            "images": 0.0
+          },
+          "voice_mean": 2.0,
+          "voice_scored": 1,
+          "voice_independent": 0,
+          "claim_safety_passed": 0,
+          "must_fixes": 35,
+          "fixes": 46,
+          "minutes_median": 1.1,
+          "calls": 1,
+          "failed_calls": 0,
+          "tokens_in": 2436,
+          "tokens_out": 249
+        }
+      }
+    }
+  }
+}

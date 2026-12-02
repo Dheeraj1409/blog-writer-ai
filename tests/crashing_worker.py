@@ -1,15 +1,17 @@
-"""A worker for test_crash.py to kill: the real draft stage against the fake gateway, whose replies
-take long enough for the test to kill the process halfway through the stage. Not a test module:
-the test runs it as `python crashing_worker.py DATABASE_URL`."""
+"""A worker for test_crash.py to kill or stop: `blogwriter worker --stages draft`, the real draft
+stage against the fake gateway, whose replies take long enough for the test to kill the
+process halfway through the stage. Not a test module: the test runs it as `python
+crashing_worker.py DATABASE_URL`."""
 
+import argparse
 import asyncio
 import sys
 import time
 
 import fakes
-from test_writer import DRAFTING, model
+from test_writer import model
 
-from blogwriter import gateway, worker
+from blogwriter import cli, gateway
 from blogwriter.config import Settings
 
 
@@ -27,7 +29,11 @@ def main(url: str) -> None:
         retry_backoff_s=0,
         poll_s=0.01,
     )
-    asyncio.run(worker.run(settings, DRAFTING))
+    args = argparse.Namespace(stages=["draft"], concurrency=1, drain=False)
+    try:
+        asyncio.run(cli._worker(settings, args))
+    except asyncio.CancelledError:
+        sys.exit(143)
 
 
 if __name__ == "__main__":

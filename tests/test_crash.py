@@ -3,7 +3,8 @@ runs, nothing is handed back) halfway through. Another worker takes the post ove
 one's lease runs out, and finishes the stage from its saved steps: nothing the dead worker saved
 is asked again, the dead worker's attempt is closed as lost at its last renewal, and the post
 goes on to the scorecard as if nothing happened (the spec: "a crash resumes from the last
-finished stage instead of starting over"; here, from the last finished step)."""
+finished stage instead of starting over"; here, from the last finished step). And a stop, the
+way Docker or systemd stop a process (SIGTERM): the worker hands the post back at once."""
 
 import asyncio
 import signal
@@ -32,6 +33,49 @@ async def _steps(conn: psycopg.AsyncConnection, post_id: int) -> set[str]:
     return {key for (key,) in await cur.fetchall()}
 
 
+async def _started(url: str, log: Path) -> asyncio.subprocess.Process:
+    out = log.open("w")
+    try:
+        return await asyncio.create_subprocess_exec(
+            sys.executable, str(CHILD), url, stdout=out, stderr=out
+        )
+    finally:
+        out.close()
+
+
+async def _until_steps(
+    conn: psycopg.AsyncConnection, post_id: int, child: asyncio.subprocess.Process, log: Path
+) -> None:
+    """Until the child has saved 4 of the draft's steps (4 parts written)."""
+    deadline = time.monotonic() + 60
+    while len(await _steps(conn, post_id)) < 4:
+        assert child.returncode is None, f"the worker stopped: see {log}"
+        assert time.monotonic() < deadline, "the worker saved no steps in 60 s"
+        await asyncio.sleep(0.02)
+
+
+async def test_a_stopped_worker_hands_its_post_back_at_once(
+    conn: psycopg.AsyncConnection, url: str, tmp_path: Path
+) -> None:
+    post_id = await _at_draft(conn)
+    log = tmp_path / "worker.log"
+    child = await _started(url, log)
+    try:
+        await _until_steps(conn, post_id, child, log)
+        child.send_signal(signal.SIGTERM)
+        assert await asyncio.wait_for(child.wait(), 10) == 143
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+    post = await jobs.get(conn, post_id)
+    # Queued again, the attempt not counted: another worker takes it now, not in a minute.
+    assert post is not None and (post.state, post.attempts, post.lease_token) == ("queued", 0, None)
+    [stopped] = (await trace.of(conn, post_id)).attempts
+    assert stopped.outcome == "released" and stopped.steps_made >= 4
+    assert "running posts handed back" in log.read_text()
+
+
 async def test_a_worker_killed_mid_stage_is_taken_over_and_nothing_saved_is_asked_again(
     conn: psycopg.AsyncConnection,
     url: str,
@@ -40,23 +84,16 @@ async def test_a_worker_killed_mid_stage_is_taken_over_and_nothing_saved_is_aske
     tmp_path: Path,
 ) -> None:
     post_id = await _at_draft(conn)
-    log = (tmp_path / "worker.log").open("w")
-    child = await asyncio.create_subprocess_exec(
-        sys.executable, str(CHILD), url, stdout=log, stderr=log
-    )
+    log = tmp_path / "worker.log"
+    child = await _started(url, log)
     try:
-        deadline = time.monotonic() + 60
-        while len(await _steps(conn, post_id)) < 4:  # 4 parts written
-            assert child.returncode is None, (tmp_path / "worker.log").read_text()
-            assert time.monotonic() < deadline, "the worker saved no steps in 60 s"
-            await asyncio.sleep(0.02)
+        await _until_steps(conn, post_id, child, log)
         child.send_signal(signal.SIGKILL)
         await child.wait()
     finally:
         if child.returncode is None:
             child.kill()
             await child.wait()
-        log.close()
     saved = await _steps(conn, post_id)
     cur = await conn.execute("SELECT max(call_id) FROM model_calls WHERE post_id = %s", (post_id,))
     (last_call,) = await cur.fetchone()  # type: ignore[misc]
